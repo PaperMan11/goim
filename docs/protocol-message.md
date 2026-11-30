@@ -53,7 +53,7 @@
 | `si_` | 单聊 | `si_<较小userID>_<较大userID>`（排序拼接） |
 | `g_` | 写扩散群聊 | `g_<groupID>` |
 | `sg_` | 读扩散群聊（超级群） | `sg_<groupID>` |
-| `n_` | 通知 | `n_<sendID>_<recvID>` 或 `n_<groupID>` |
+| `n_` | 通知视角（仅语义判定，不再用于推送信封/落库） | `n_<sendID>_<recvID>` 或 `n_<groupID>` |
 | `sn_` | 通知会话 | `sn_<较小userID>_<较大userID>` |
 
 ---
@@ -575,7 +575,7 @@
 {"userID":"user_001","conversationID":"si_user_001_user_002","seqs":[41,42]}
 ```
 
-2101/2102 作为状态变更信号持久化在独立通知会话（`n_<会话>`）中，有自己的 seq，不占聊天会话 seq、不进聊天历史与会话摘要。`GetMaxSeq` 会同时返回通知会话的 maxSeq，客户端同步时补拉 `NotificationMsgs`，并按 `seq`/`clientMsgID` 就地更新已有消息；已撤回/已删除的原消息在拉取聊天历史时也会被服务端改写为对应状态（撤回为 2101 + `MessageRevokedContent`）。
+2101/2102 作为状态变更信号与普通消息**同会话**（`si_`/`sg_`）持久化并占用该聊天会话的 seq；推送信封与拉取结果同样使用该聊天会话 ID，不再落到独立的 `n_` 通知会话。客户端按 `seq`/`clientMsgID` 就地更新已有消息；已撤回/已删除的原消息在拉取聊天历史时也会被服务端改写为对应状态（撤回为 2101 + `MessageRevokedContent`）。
 
 **2200 已读回执** — MarkAsReadTips：
 
@@ -616,7 +616,7 @@
 | 仅在线自定义 | false | false | false | false | false | false |
 | 系统通知（可靠） | true | true | true | false | true | false |
 
-> 撤回/删除（2101/2102）使用 `ReliableNotificationNoMsg`（history=true、persistent=true）保证可补拉，但消息会路由到独立通知会话 `n_<会话>`，不计入聊天会话历史、摘要与未读；客户端按 tips 就地更新原消息。
+> 撤回/删除（2101/2102）使用 `ReliableNotificationNoMsg`（history=true、persistent=true）保证可补拉，消息落在原聊天会话（`si_`/`sg_`）并占用其 seq，推送信封与落库使用同一会话 ID（不再路由到 `n_` 通知会话）；客户端按 tips 就地更新原消息，是否展示由客户端决定。通知类消息不改变会话类别：聊天会话内的 tips 仍放在 `msgs`，`NotificationMsgs` 只承载通知会话（`sn_`/`n_`）的消息。
 
 ---
 

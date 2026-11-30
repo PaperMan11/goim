@@ -66,7 +66,7 @@ func (mt *MsgTransfer) consumeMsg(ctx context.Context, msg queuex.Message) error
 	// push 不进攒批：toPushTopic 本就逐条投递，攒批对 push 零收益纯延迟，
 	// 且 push 不应被落库路径（RPC/produce）阻塞。msg-transfer-topic 按会话 key
 	// 哈希分区，同会话消息串行到达，此处直接推送可保证同会话推送顺序。
-	conversationID := msgprocessor.GetRoutingConversationID(msgData)
+	conversationID := msgprocessor.GetChatConversationIDByMsg(msgData)
 	fixNotifyOptions(msgData)
 
 	// seq 必须在 push 前分配，推送消息才能携带 seq，且分配顺序与推送顺序、

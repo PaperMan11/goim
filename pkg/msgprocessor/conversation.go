@@ -17,9 +17,12 @@ import (
 // si_    单聊（Single, Individual）
 // g_     写扩散群聊（WriteGroup）
 // sg_    读扩散群聊（ReadGroup, SingleGroup 取单成员收件箱）
-// sn_    通知会话，类型为 NotificationChatType 的系统通知（撤回/删除/入群）
-// n_     聊天会话对应的通知视角；Options.IsNotNotification 为 false 时，
-//        聊天消息（si_/g_/sg_）会同步写入 n_ 会话供客户端离线补拉
+// sn_    通知会话（NotificationChatType 系统通知），消息推送归入 NotificationMsgs
+// n_     历史遗留的通知视角前缀；仅用于通知会话/通知语义判定，
+//        不再作为推送信封 key 或落库 key
+//
+// 注意：通知"消息"不等于通知"会话"。si_/sg_ 会话里的 tips（1204/1205、typing、
+// 已读回执等）仍属于该聊天会话，推送时与普通消息一起放进 PushMessages.Msgs。
 
 const (
 	prefixSingleChat   = "si_"
@@ -110,8 +113,8 @@ func buildConversationBySessionType(sessionType int, ids ...string) string {
 
 // ========== 对外 API ==========
 
-// GetNotificationConversationIDByMsg 返回消息的通知视角会话 ID：
-// 不关心 Options，强制 n_ 前缀。用于撤回/删除等"系统通知必须落在 n_ 独立会话"的场景。
+// GetNotificationConversationIDByMsg 返回消息的通知会话 ID：
+// 忽略 Options，强制 n_ 前缀。用于 NotificationChatType 等系统通知的落点。
 func GetNotificationConversationIDByMsg(msg *sdkws.MsgData) string {
 	return notifyConvByMsg(msg)
 }
@@ -125,7 +128,9 @@ func GetChatConversationIDByMsg(msg *sdkws.MsgData) string {
 
 // GetConversationIDByMsg 根据消息 Options 决定会话视角：
 // Options.IsNotNotification=false 视为通知视角（走 n_），否则走聊天视角。
-// 用于 MsgData.ConversationID 的填充及业务逻辑判断。
+// 仅用于通知语义相关的判断/展示，禁止用于推送信封 key 或消息落库：
+// 落库、推送、拉取必须统一使用 GetChatConversationIDByMsg，否则会出现
+// "落库在 si_、推送信封却是 n_" 的会话错位。
 func GetConversationIDByMsg(msg *sdkws.MsgData) string {
 	if !Options(msg.Options).IsNotNotification() {
 		return notifyConvByMsg(msg)
@@ -146,57 +151,18 @@ func IsGroupConversationID(conversationID string) bool {
 		strings.HasPrefix(conversationID, prefixReadGroup)
 }
 
-// IsNotification 判断会话 ID 是否为通知视角（n_ 前缀）。
+// IsNotification 判断会话 ID 是否为"通知会话"：sn_（NotificationChatType 系统通知会话）
+// 或历史遗留的 n_ 通知视角。
+// 注意：这与"消息是不是通知类型"无关——单聊/群聊会话里同样可以有通知类消息（tips、
+// typing、已读回执），这些消息属于聊天会话，推送时应与普通消息一起放进 msgs。
 func IsNotification(conversationID string) bool {
-	return strings.HasPrefix(conversationID, prefixNotifyView)
+	return strings.HasPrefix(conversationID, prefixNotification) ||
+		strings.HasPrefix(conversationID, prefixNotifyView)
 }
 
 // IsNotificationByMsg 根据消息 Options 判断"这条消息在当前上下文里是不是通知视角"。
 func IsNotificationByMsg(msg *sdkws.MsgData) bool {
 	return !Options(msg.Options).IsNotNotification()
-}
-
-// GetNotificationConversationID 把聊天视角会话 ID 映射到通知视角：
-// si_a_b -> n_a_b，g_x / sg_x / sn_x -> n_x。已是 n_ 的原样返回。
-// 非聊天会话返回空。
-func GetNotificationConversationID(conversationID string) string {
-	switch {
-	case strings.HasPrefix(conversationID, prefixSingleChat),
-		strings.HasPrefix(conversationID, prefixWriteGroup),
-		strings.HasPrefix(conversationID, prefixReadGroup),
-		strings.HasPrefix(conversationID, prefixNotification):
-		return prefixNotifyView + strings.TrimPrefix(conversationID,
-			strings.SplitN(conversationID, "_", 2)[0]+"_")
-	case strings.HasPrefix(conversationID, prefixNotifyView):
-		return conversationID
-	default:
-		return ""
-	}
-}
-
-// GetSelfNotificationConversationID 返回"仅同步给自己"的通知会话 ID（n_<uid>_<uid>）。
-// 仅对自己可见的删除等操作以 sendID == recvID 发出，通知不属于任何聊天会话，
-// 也无法从用户会话列表反推，同步时必须显式补上，否则离线期间的通知无法补拉。
-func GetSelfNotificationConversationID(userID string) string {
-	if userID == "" {
-		return ""
-	}
-	return buildConversation(prefixNotifyView, userID, userID)
-}
-
-// IsMsgStateNotification 判断是否为消息状态通知（撤回/删除）。
-// 这类通知必须独立落库在 n_ 会话，不占用聊天会话 seq。
-func IsMsgStateNotification(contentType int32) bool {
-	return contentType == constant.MsgRevokeNotification || contentType == constant.DeleteMsgsNotification
-}
-
-// GetRoutingConversationID 返回消息落库与推送使用的会话 ID：
-// 撤回/删除通知强制走 n_ 通知会话，其余消息走聊天视角。
-func GetRoutingConversationID(msg *sdkws.MsgData) string {
-	if IsMsgStateNotification(msg.ContentType) {
-		return notifyConvByMsg(msg)
-	}
-	return chatConvByMsg(msg)
 }
 
 // ========== 协议辅助 ==========

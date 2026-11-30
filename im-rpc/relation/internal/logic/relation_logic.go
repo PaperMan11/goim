@@ -141,7 +141,7 @@ func (l *Logic) RespondFriendApply(ctx context.Context, req *pbrelation.RespondF
 		}
 
 		// 分别对两个用户写版本日志（好友命名空间）
-		_, err := l.svcCtx.FriendVersionLogModel.IncrVersionLog(ctx, model.FriendDID(fromUserID), toUserID, model.VersionStateInsert)
+		fromUserVersion, err := l.svcCtx.FriendVersionLogModel.IncrVersionLog(ctx, model.FriendDID(fromUserID), toUserID, model.VersionStateInsert)
 		if err != nil {
 			l.Errorf("incr version log for friend insert failed, owner: %s, friend: %s, err: %v", fromUserID, toUserID, err)
 			return nil, err
@@ -154,6 +154,14 @@ func (l *Logic) RespondFriendApply(ctx context.Context, req *pbrelation.RespondF
 
 		if err := l.svcCtx.NotificationSender.FriendApplyAgreedNotification(ctx, fromUserID, toUserID, req.GetHandleMsg(), uint64(toUserVersion.Version), toUserVersion.ID.Hex()); err != nil {
 			l.Errorf("send friend apply agreed notification failed, from: %s, to: %s, err: %v", fromUserID, toUserID, err)
+		}
+
+		// 同意后补发 1204（已添加好友），与 ImportFriends 保持一致：
+		// 投递给申请人，friend 取申请人视角、version/versionID 取申请人自己的命名空间，
+		// 客户端据此在会话中展示"已添加好友"提示并按版本拉好友增量。
+		// 1204 是可靠通知，同意后才会落库建会话，避免申请阶段就凭空生成单聊会话。
+		if err := l.svcCtx.NotificationSender.FriendAddedNotification(ctx, toUserID, fromUserID, friendAToB, opUserID, uint64(fromUserVersion.Version), fromUserVersion.ID.Hex()); err != nil {
+			l.Errorf("send friend added notification failed, from: %s, to: %s, err: %v", toUserID, fromUserID, err)
 		}
 	}
 	if modelHandleResult == constant.FriendResponseRefuse {
@@ -272,7 +280,9 @@ func (l *Logic) DeleteFriend(ctx context.Context, req *pbrelation.DeleteFriendRe
 		return nil, errx.NotPeersFriend
 	}
 
-	if err := l.svcCtx.FriendModel.DeleteFriend(ctx, ownerUserID, friendUserID); err != nil {
+	// 好友是双向关系，必须两侧记录一起删除：只删 owner 侧会留下对方的"单向好友"，
+	// 导致被删方仍能查到关系、发消息（DeleteFriendBoth 同时清理两侧缓存）
+	if err := l.svcCtx.FriendModel.DeleteFriendBoth(ctx, ownerUserID, friendUserID); err != nil {
 		l.Errorf("delete friend failed, owner: %s, friend: %s, err: %v", ownerUserID, friendUserID, err)
 		return nil, err
 	}

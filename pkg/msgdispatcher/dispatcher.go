@@ -230,6 +230,16 @@ func (d *defaultMsgDispatcher) adjustOptionsByContentType(options map[string]boo
 	switch contentType {
 	case constant.UserStatusChangeNotification:
 		options[constant.IsSenderSync] = false
+	// 申请/审批类通知的接收方由 recvID 显式指定（1203 好友申请发给被申请人、
+	// 1503 加群申请发给群管理员、1505/1506 审批结果逐条发给管理员与申请人）。
+	// 关闭发送端同步，避免申请人/审批人在自己其它端收到"自己发起/自己处理"的提醒。
+	// 注意 1201/1202 暂不在此列：其 sendID 仍是申请人、依赖 senderSync 才能送达，
+	// 方向修正前关闭会丢失"申请已通过/已拒绝"通知。
+	case constant.FriendApplicationNotification,
+		constant.JoinGroupApplicationNotification,
+		constant.GroupApplicationAcceptedNotification,
+		constant.GroupApplicationRejectedNotification:
+		options[constant.IsSenderSync] = false
 	}
 }
 

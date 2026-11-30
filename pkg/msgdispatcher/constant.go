@@ -32,13 +32,18 @@ const (
 	ContentTypeNotification       int32 = constant.CustomNotification
 )
 
+// DefaultNotification 通知默认配置。其中"申请/审批"类（1201-1203 好友申请及结果、
+// 1503/1505/1506 加群申请及结果）为 UnreliableNotification：它们属于联系人/群管理页的
+// 实时提醒，事实源是 FriendRequest / GroupRequest 表，离线端上线后通过
+// GetFriendApplyList / 群申请列表补齐，无需消息流补发。不落库即不分配 seq、不建会话，
+// 避免在双方本无关系时凭空生成单聊会话并虚增未读。
 var DefaultNotification = Notification{
 	GroupCreated:              NotificationConfig{IsSendMsg: true, ReliabilityLevel: constant.ReliableNotificationMsg, UnreadCount: true},
 	GroupInfoSet:              NotificationConfig{IsSendMsg: true, ReliabilityLevel: constant.ReliableNotificationMsg, UnreadCount: true},
-	JoinGroupApplication:      NotificationConfig{IsSendMsg: true, ReliabilityLevel: constant.ReliableNotificationMsg, UnreadCount: true},
+	JoinGroupApplication:      NotificationConfig{IsSendMsg: true, ReliabilityLevel: constant.UnreliableNotification, UnreadCount: true},
 	MemberQuit:                NotificationConfig{IsSendMsg: true, ReliabilityLevel: constant.ReliableNotificationMsg, UnreadCount: true},
-	GroupApplicationAccepted:  NotificationConfig{IsSendMsg: true, ReliabilityLevel: constant.ReliableNotificationMsg, UnreadCount: true},
-	GroupApplicationRejected:  NotificationConfig{IsSendMsg: true, ReliabilityLevel: constant.ReliableNotificationMsg, UnreadCount: true},
+	GroupApplicationAccepted:  NotificationConfig{IsSendMsg: true, ReliabilityLevel: constant.UnreliableNotification, UnreadCount: true},
+	GroupApplicationRejected:  NotificationConfig{IsSendMsg: true, ReliabilityLevel: constant.UnreliableNotification, UnreadCount: true},
 	GroupOwnerTransferred:     NotificationConfig{IsSendMsg: true, ReliabilityLevel: constant.ReliableNotificationMsg, UnreadCount: true},
 	MemberKicked:              NotificationConfig{IsSendMsg: true, ReliabilityLevel: constant.ReliableNotificationMsg, UnreadCount: true},
 	MemberInvited:             NotificationConfig{IsSendMsg: true, ReliabilityLevel: constant.ReliableNotificationMsg, UnreadCount: true},
@@ -53,9 +58,9 @@ var DefaultNotification = Notification{
 	GroupMemberSetToOrdinary:  NotificationConfig{IsSendMsg: true, ReliabilityLevel: constant.ReliableNotificationMsg, UnreadCount: true},
 	GroupInfoSetAnnouncement:  NotificationConfig{IsSendMsg: true, ReliabilityLevel: constant.ReliableNotificationMsg, UnreadCount: true},
 	GroupInfoSetName:          NotificationConfig{IsSendMsg: true, ReliabilityLevel: constant.ReliableNotificationMsg, UnreadCount: true},
-	FriendApplicationAdded:    NotificationConfig{IsSendMsg: true, ReliabilityLevel: constant.ReliableNotificationMsg, UnreadCount: true},
-	FriendApplicationApproved: NotificationConfig{IsSendMsg: true, ReliabilityLevel: constant.ReliableNotificationMsg, UnreadCount: true},
-	FriendApplicationRejected: NotificationConfig{IsSendMsg: true, ReliabilityLevel: constant.ReliableNotificationMsg, UnreadCount: true},
+	FriendApplicationAdded:    NotificationConfig{IsSendMsg: true, ReliabilityLevel: constant.UnreliableNotification, UnreadCount: true},
+	FriendApplicationApproved: NotificationConfig{IsSendMsg: true, ReliabilityLevel: constant.UnreliableNotification, UnreadCount: true},
+	FriendApplicationRejected: NotificationConfig{IsSendMsg: true, ReliabilityLevel: constant.UnreliableNotification, UnreadCount: true},
 	FriendAdded:               NotificationConfig{IsSendMsg: true, ReliabilityLevel: constant.ReliableNotificationMsg, UnreadCount: true},
 	FriendDeleted:             NotificationConfig{IsSendMsg: true, ReliabilityLevel: constant.ReliableNotificationMsg, UnreadCount: true},
 	FriendRemarkSet:           NotificationConfig{IsSendMsg: true, ReliabilityLevel: constant.ReliableNotificationMsg, UnreadCount: true},
@@ -110,11 +115,13 @@ func BuildContentTypeMap(n *Notification) map[int32]*NotificationConfig {
 		constant.ConversationChangeNotification:           &n.ConversationChanged,
 		constant.ConversationUnreadNotification:           &n.ConversationChanged,
 		constant.ConversationPrivateChatNotification:      &n.ConversationSetPrivate,
-		// 撤回/删除通知需持久化以支持离线补拉，但落在独立通知会话（n_）：
-		// 原消息槽位上的 Revoke/Deleted 是事实源，通知只是可重放的状态变更信号；
-		// 独立会话有自己的 seq，不占聊天会话 seq、不进聊天历史与会话摘要。
+		// 撤回/删除通知（2101/2102）与普通消息同会话落库、占用聊天会话 seq（不建 n_ 独立会话），
+		// 原消息槽位上的 Revoke/Deleted 是事实源，通知只是可重放的状态变更信号。
+		// 2101 保持可靠：离线端可通过 1002 拉取聊天历史，由客户端把原消息改写为已撤回。
+		// 2102 改为不可靠：仅多端在线时快速同步，离线端拉历史时直接看到被删除的消息事实源
+		// （硬删除缺槽位/软删除带 deleted 标记），无需靠通知补发。
 		constant.MsgRevokeNotification:  {IsSendMsg: false, ReliabilityLevel: constant.ReliableNotificationNoMsg, UnreadCount: false},
-		constant.DeleteMsgsNotification: {IsSendMsg: false, ReliabilityLevel: constant.ReliableNotificationNoMsg, UnreadCount: false},
+		constant.DeleteMsgsNotification: {IsSendMsg: false, ReliabilityLevel: constant.UnreliableNotification, UnreadCount: false},
 		// 已读回执不落库：已读位置已记录在 SeqUser 上，客户端可直接查询；
 		// 落库只会占用会话 seq、把"对方已读"变成自己的 +1 未读。
 		constant.HasReadReceipt: {IsSendMsg: false, ReliabilityLevel: constant.UnreliableNotification, UnreadCount: false},

@@ -87,15 +87,13 @@ func (l *Logic) sendSingleChatMsg(ctx context.Context, msgData *sdkws.MsgData) e
 		return err
 	}
 
-	conversationID := msgprocessor.GetRoutingConversationID(msgData)
-	if !msgprocessor.IsNotification(conversationID) {
-		isAllowed, err := l.isRecvMsgAllowed(ctx, msgData.RecvID, conversationID, msgData)
-		if err != nil {
-			return err
-		}
-		if !isAllowed {
-			return fmt.Errorf("user %s is not allowed to send message to user %s", msgData.SendID, msgData.RecvID)
-		}
+	conversationID := msgprocessor.GetChatConversationIDByMsg(msgData)
+	isAllowed, err := l.isRecvMsgAllowed(ctx, msgData.RecvID, conversationID, msgData)
+	if err != nil {
+		return err
+	}
+	if !isAllowed {
+		return fmt.Errorf("user %s is not allowed to send message to user %s", msgData.SendID, msgData.RecvID)
 	}
 
 	return l.dispatchUserMsg(ctx, conversationID, msgData)
@@ -106,7 +104,7 @@ func (l *Logic) sendReadGroupChatMsg(ctx context.Context, msgData *sdkws.MsgData
 		return err
 	}
 
-	conversationID := msgprocessor.GetRoutingConversationID(msgData)
+	conversationID := msgprocessor.GetChatConversationIDByMsg(msgData)
 	return l.dispatchUserMsg(ctx, conversationID, msgData)
 }
 
@@ -430,13 +428,15 @@ func (l *Logic) SendMsg(ctx context.Context, req *pbmsg.SendMsgReq) (*pbmsg.Send
 	}
 
 	// 同步提交路径下 msgData.Seq 已在 ack 前分配并落库；通知消息不占 seq，Seq 为 0
+	// ConversationID 必须与 seq 分配、落库使用的会话一致（聊天视角），
+	// 不能用按 Options 区分通知视角的 GetConversationIDByMsg，否则同响应内 seq 与会话对不上
 	return &pbmsg.SendMsgResp{
 		ServerMsgID:    msgData.ServerMsgID,
 		ClientMsgID:    msgData.ClientMsgID,
 		SendTime:       msgData.SendTime,
 		Modify:         msgData,
 		Seq:            msgData.Seq,
-		ConversationID: msgprocessor.GetConversationIDByMsg(msgData),
+		ConversationID: msgprocessor.GetChatConversationIDByMsg(msgData),
 	}, nil
 }
 

@@ -342,9 +342,10 @@ message PushMessages {
 }
 ```
 
-- 普通消息放入 `msgs`，通知消息（会话 ID 前缀 `n_`）放入 `notificationMsgs`；
+- 信封会话 ID 统一为**聊天视角**（`si_`/`sg_`/`sn_`），与消息落库、按 seq 拉取保持一致；
+- 分桶按**会话类别**：单聊/群聊会话（`si_`/`g_`/`sg_`）的消息——无论普通消息还是通知类消息（1204/1205 tips、typing、已读回执、1203 等）——都放入 `msgs`；只有通知会话（`sn_`，及历史遗留 `n_`）的消息放入 `notificationMsgs`；
 - 每条推送可携带多条 `MsgData`；
-- 撤回/删除 tips（2101/2102）持久化在 `n_` 通知会话，客户端须按 tips 携带的原会话 ID / seq / clientMsgID 就地更新，不能追加为新消息；
+- 撤回/删除 tips（2101/2102）落在原聊天会话并占用其 seq，客户端须按 tips 携带的原会话 ID / seq / clientMsgID 就地更新，不能追加为新消息；
 - 推送无需客户端应答，客户端按本地 seq 校验缺口后触发 1002 拉取补齐。
 
 #### 2002 WSKickOnlineMsg — 踢下线

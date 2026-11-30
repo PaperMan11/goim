@@ -168,8 +168,13 @@ func (h *HubServer) SuperGroupOnlineBatchPushOneMsg(ctx context.Context, req *pb
 	}
 
 	var pushMsg sdkws.PushMessages
-	conversationID := msgprocessor.GetConversationIDByMsg(req.MsgData)
+	// 信封 key 必须与落库/拉取保持同一个会话视角：统一用聊天视角（si_/sg_/sn_），
+	// 不能再按 Options 重算成 n_ 通知视角，否则同一条消息落库在 si_、推送却归属 n_。
+	conversationID := msgprocessor.GetChatConversationIDByMsg(req.MsgData)
 	m := map[string]*sdkws.PullMsgs{conversationID: {Msgs: []*sdkws.MsgData{req.MsgData}}}
+	// 分桶按"会话类别"而不是"消息是否落库"：单聊/群聊会话里的普通消息与通知类消息
+	// （1204/1205 tips、typing、已读回执、1203 等）都属于该会话，统一放 Msgs；
+	// 只有通知会话（sn_/n_）的消息放 NotificationMsgs。
 	if msgprocessor.IsNotification(conversationID) {
 		pushMsg.NotificationMsgs = m
 	} else {
