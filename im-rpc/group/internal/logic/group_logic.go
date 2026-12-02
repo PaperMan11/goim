@@ -1887,8 +1887,8 @@ func (l *Logic) NotificationUserInfoUpdate(ctx context.Context, req *pbgroup.Not
 
 // GetIncrementalGroupMember 获取群成员的增量变更。
 // DID=groupID。使用 FindChangeLog（全有或全无语义）拉取变更：
-//   - 文档不存在 / VersionID 不匹配 / 空 Logs（兼容性校验或超限） → 全量同步
-//   - 有 Logs → 分类处理 insert/delete/update + 群信息变更
+//   - 游标不可续用（首同步 / VersionID 不匹配 / 越界 / 超限） → 全量同步
+//   - 其余（含游标追平、无变更） → 分类处理 insert/delete/update + 群信息变更
 func (l *Logic) GetIncrementalGroupMember(ctx context.Context, req *pbgroup.GetIncrementalGroupMemberReq) (*pbgroup.GetIncrementalGroupMemberResp, error) {
 	groupID := req.GetGroupID()
 	if groupID == "" {
@@ -1918,8 +1918,9 @@ func (l *Logic) GetIncrementalGroupMember(ctx context.Context, req *pbgroup.GetI
 		return nil, err
 	}
 
-	// 空 Logs → 全量同步（文档刚初始化 / 兼容性校验失败 / 变更数超限）
-	if len(verLog.Logs) == 0 || clientVersionID != verLog.ID.Hex() {
+	// 只有游标不可续用时才回退全量（判定见 model.NeedFullSync）；
+	// 游标追平且无变更时 Logs 为空属于“无变更”，返回增量空响应。
+	if model.NeedFullSync(clientVersion, clientVersionID, verLog) {
 		return l.fullGroupMemberResp(ctx, groupID)
 	}
 
@@ -2020,7 +2021,7 @@ func (l *Logic) BatchGetIncrementalGroupMember(ctx context.Context, req *pbgroup
 }
 
 // GetIncrementalJoinGroup 获取用户加入群组的增量变更。DID=userID。
-// 使用 FindChangeLog（全有或全无语义）拉取变更，空 Logs → 全量同步。
+// 使用 FindChangeLog（全有或全无语义）拉取变更；游标不可续用时才回退全量。
 func (l *Logic) GetIncrementalJoinGroup(ctx context.Context, req *pbgroup.GetIncrementalJoinGroupReq) (*pbgroup.GetIncrementalJoinGroupResp, error) {
 	userID := req.GetUserID()
 	if userID == "" {
@@ -2036,8 +2037,9 @@ func (l *Logic) GetIncrementalJoinGroup(ctx context.Context, req *pbgroup.GetInc
 		return nil, err
 	}
 
-	// 空 Logs → 全量同步
-	if len(verLog.Logs) == 0 || (clientVersionID != "" && clientVersionID != verLog.ID.Hex()) {
+	// 只有游标不可续用时才回退全量（判定见 model.NeedFullSync）；
+	// 游标追平且无变更时 Logs 为空属于“无变更”，返回增量空响应。
+	if model.NeedFullSync(clientVersion, clientVersionID, verLog) {
 		return l.fullJoinGroupResp(ctx, userID)
 	}
 

@@ -159,3 +159,31 @@ func ClassifyIncrementalLogs(logs []VersionLogElem) IncrementalChange {
 	}
 	return c
 }
+
+// NeedFullSync 判断实体增量同步是否必须回退全量。
+//
+// 仅当客户端游标无法用增量补齐时返回 true：
+//   - 首次同步（clientVersion == 0）；
+//   - versionID 不一致：版本日志文档被重建，增量基线不可信；
+//   - 游标落后于清理水位（旧日志已裁剪）；
+//   - 游标超前于当前版本（异常）；
+//   - 游标落后但 Logs 为空：变更数超过 limit，被全有或全无策略清空。
+//
+// 游标已追平当前版本（clientVersion == verLog.Version）且无新变更时 Logs 必然为空，
+// 属于“无变更”而非“需全量”，返回 false，避免每次同步都全量下发。
+// verLog 必须是 FindChangeLog 的返回值（其 Logs 已按 clientVersion 过滤并做过兼容性清空）。
+func NeedFullSync(clientVersion uint, clientVersionID string, verLog *VersionLog) bool {
+	if verLog == nil {
+		return true
+	}
+	if clientVersion == 0 {
+		return true
+	}
+	if clientVersionID != "" && clientVersionID != verLog.ID.Hex() {
+		return true
+	}
+	if clientVersion <= verLog.Deleted || clientVersion > verLog.Version {
+		return true
+	}
+	return len(verLog.Logs) == 0 && clientVersion < verLog.Version
+}

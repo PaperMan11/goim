@@ -1334,7 +1334,7 @@ func (l *Logic) GetFullOwnerConversationIDs(ctx context.Context, req *pbconversa
 }
 
 // GetIncrementalConversation 获取增量会话。DID=userID。
-// 使用 FindChangeLog 拉取增量变更。空 Logs → 全量同步。
+// 使用 FindChangeLog 拉取增量变更；仅当客户端游标无法用增量补齐时才回退全量。
 func (l *Logic) GetIncrementalConversation(ctx context.Context, req *pbconversation.GetIncrementalConversationReq) (*pbconversation.GetIncrementalConversationResp, error) {
 	userID := req.GetUserID()
 	if userID == "" {
@@ -1354,23 +1354,23 @@ func (l *Logic) GetIncrementalConversation(ctx context.Context, req *pbconversat
 		return nil, err
 	}
 
-	// 空 Logs → 全量同步
-	if len(verLog.Logs) == 0 || (clientVersionID != "" && clientVersionID != verLog.ID.Hex()) {
+	// 只有游标不可续用时才回退全量（判定见 model.NeedFullSync）：
+	// 首次同步 / versionID 不一致 / 游标越界 / 变更数超限才全量；
+	// 游标追平且无新变更时 Logs 为空属于“无变更”，返回增量空响应，避免每次都全量下发。
+	if model.NeedFullSync(clientVersion, clientVersionID, verLog) {
 		return l.fullConversationsResp(ctx, userID)
 	}
 
 	// 增量同步：分类处理变更日志
 	c := model.ClassifyIncrementalLogs(verLog.Logs)
 
+	// 游标必须取版本日志文档的当前 version：SortVersion 只是排序变更条目的版本，
+	// 用它覆盖会让客户端游标永远追不平文档版本，导致后续同步重复/误判全量。
 	resp := &pbconversation.GetIncrementalConversationResp{
 		Version:   uint64(verLog.Version),
 		VersionID: verLog.ID.Hex(),
 		Full:      false,
 		Delete:    c.DeleteIDs,
-	}
-	if c.SortChanged {
-		// conversation 增量同步也带上 SortVersion，客户端据此重新排序会话列表
-		resp.Version = c.SortVersion
 	}
 
 	// 拉取新增/更新的会话详情

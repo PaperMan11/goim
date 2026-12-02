@@ -661,8 +661,9 @@ func (l *Logic) GetIncrementalFriendsApplyTo(ctx context.Context, req *pbrelatio
 		return nil, err
 	}
 
-	// 空 Logs → 全量同步
-	if len(verLog.Logs) == 0 || (clientVersionID != "" && clientVersionID != verLog.ID.Hex()) {
+	// 只有游标不可续用时才回退全量（判定见 model.NeedFullSync）；
+	// 游标追平且无变更时 Logs 为空属于“无变更”，返回增量空响应。
+	if model.NeedFullSync(clientVersion, clientVersionID, verLog) {
 		return l.fullFriendsApplyToResp(ctx, userID)
 	}
 
@@ -690,7 +691,7 @@ func (l *Logic) GetIncrementalFriendsApplyTo(ctx context.Context, req *pbrelatio
 
 	resp := &pbrelation.GetIncrementalFriendsApplyToResp{
 		Version:       uint64(verLog.Version),
-		VersionID:     userID,
+		VersionID:     verLog.ID.Hex(),
 		Full:          false,
 		DeleteUserIds: deleteIDs,
 	}
@@ -719,13 +720,17 @@ func (l *Logic) fullFriendsApplyToResp(ctx context.Context, userID string) (*pbr
 	for _, r := range requests {
 		changes = append(changes, modelToSDKFriendRequest(r))
 	}
+	// versionID 必须是版本日志文档 ID（与增量响应一致），否则每次同步都会被判定为
+	// versionID 不匹配而反复全量（历史实现返回 userID）。
 	var curVersion uint64
+	var versionID string
 	if verLog, err2 := l.svcCtx.FriendVersionLogModel.GetVersionLog(ctx, model.FriendDID(userID)); err2 == nil && verLog != nil {
 		curVersion = uint64(verLog.Version)
+		versionID = verLog.ID.Hex()
 	}
 	return &pbrelation.GetIncrementalFriendsApplyToResp{
 		Version:   curVersion,
-		VersionID: userID,
+		VersionID: versionID,
 		Full:      true,
 		Changes:   changes,
 	}, nil
@@ -747,8 +752,9 @@ func (l *Logic) GetIncrementalFriendsApplyFrom(ctx context.Context, req *pbrelat
 		return nil, err
 	}
 
-	// 空 Logs → 全量同步
-	if len(verLog.Logs) == 0 || (clientVersionID != "" && clientVersionID != verLog.ID.Hex()) {
+	// 只有游标不可续用时才回退全量（判定见 model.NeedFullSync）；
+	// 游标追平且无变更时 Logs 为空属于“无变更”，返回增量空响应。
+	if model.NeedFullSync(clientVersion, clientVersionID, verLog) {
 		return l.fullFriendsApplyFromResp(ctx, userID)
 	}
 
@@ -1169,7 +1175,7 @@ func (l *Logic) GetFriendInfo(ctx context.Context, req *pbrelation.GetFriendInfo
 // ==================== 增量同步方法 ====================
 
 // GetIncrementalFriends 获取增量好友列表。DID=userID。
-// 使用 FindChangeLog 拉取增量变更。空 Logs → 全量同步。
+// 使用 FindChangeLog 拉取增量变更；游标不可续用时才回退全量。
 func (l *Logic) GetIncrementalFriends(ctx context.Context, req *pbrelation.GetIncrementalFriendsReq) (*pbrelation.GetIncrementalFriendsResp, error) {
 	userID := req.GetUserID()
 	if userID == "" {
@@ -1185,8 +1191,9 @@ func (l *Logic) GetIncrementalFriends(ctx context.Context, req *pbrelation.GetIn
 		return nil, err
 	}
 
-	// 空 Logs → 全量同步
-	if len(verLog.Logs) == 0 || (clientVersionID != "" && clientVersionID != verLog.ID.Hex()) {
+	// 只有游标不可续用时才回退全量（判定见 model.NeedFullSync）；
+	// 游标追平且无变更时 Logs 为空属于“无变更”，返回增量空响应。
+	if model.NeedFullSync(clientVersion, clientVersionID, verLog) {
 		return l.fullFriendsResp(ctx, userID)
 	}
 
@@ -1271,8 +1278,9 @@ func (l *Logic) GetIncrementalBlacks(ctx context.Context, req *pbrelation.GetInc
 		return nil, err
 	}
 
-	// 空 Logs → 全量同步
-	if len(verLog.Logs) == 0 || (clientVersionID != "" && clientVersionID != verLog.ID.Hex()) {
+	// 只有游标不可续用时才回退全量（判定见 model.NeedFullSync）；
+	// 游标追平且无变更时 Logs 为空属于“无变更”，返回增量空响应。
+	if model.NeedFullSync(clientVersion, clientVersionID, verLog) {
 		return l.fullBlacksResp(ctx, userID)
 	}
 
