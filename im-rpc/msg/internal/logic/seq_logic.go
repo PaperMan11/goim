@@ -2,8 +2,14 @@ package logic
 
 import (
 	"context"
+	"strings"
 
+	"github.com/PaperMan11/goim/pkg/apiresp/errx"
+	"github.com/PaperMan11/goim/pkg/mcontext"
+	"github.com/PaperMan11/goim/pkg/msgprocessor"
+	"github.com/PaperMan11/goim/pkg/protocol/constant"
 	pbconv "github.com/PaperMan11/goim/pkg/protocol/conversation"
+	pbgroup "github.com/PaperMan11/goim/pkg/protocol/group"
 	pbmsg "github.com/PaperMan11/goim/pkg/protocol/msg"
 	"github.com/PaperMan11/goim/pkg/protocol/sdkws"
 	"github.com/PaperMan11/goim/pkg/storage/mongo/sequser"
@@ -211,9 +217,57 @@ func (l *Logic) SetConversationHasReadSeq(ctx context.Context, req *pbmsg.SetCon
 	return &pbmsg.SetConversationHasReadSeqResp{}, nil
 }
 
-func (l *Logic) SetUserConversationMaxSeq(ctx context.Context, req *pbmsg.SetUserConversationMaxSeqReq) (*pbmsg.SetUserConversationMaxSeqResp, error) {
-	err := l.requireAdmin()
+// requireUserSeqBoundaryOperator 校验调用方是否有权调整目标用户的会话 seq 边界：
+//   - IM 管理员：可调整任意用户；
+//   - 用户本人：退群/重新入群等边界由自身触发；
+//   - 群主/群管理员：踢人或邀请成员时需要调整被操作成员的可见边界。
+//
+// 该 RPC 未暴露到 API 网关，仅在服务间调用；若一律要求 IM 管理员，
+// 退群冻结、重新入群解冻、踢人/邀请时的边界调整都会静默失败。
+func (l *Logic) requireUserSeqBoundaryOperator(ctx context.Context, conversationID string, userIDs []string) error {
+	opUserID := mcontext.GetOpUserIDFromContext(ctx)
+	isAdmin, err := l.svcCtx.AuthVerifier.IsIMAdmin(ctx, opUserID)
 	if err != nil {
+		l.Errorf("check admin failed, opUserID=%s err=%v", opUserID, err)
+		return errx.InternalError.WrapWithError(err)
+	}
+	if isAdmin {
+		return nil
+	}
+
+	allSelf := opUserID != ""
+	for _, userID := range userIDs {
+		if userID != opUserID {
+			allSelf = false
+			break
+		}
+	}
+	if allSelf {
+		return nil
+	}
+
+	if !msgprocessor.IsGroupConversationID(conversationID) {
+		l.Errorf("not admin, opUserID=%s conversationID=%s", opUserID, conversationID)
+		return errx.NoPermissionError
+	}
+	groupID := strings.TrimPrefix(strings.TrimPrefix(conversationID, "sg_"), "g_")
+	memberResp, err := l.svcCtx.GroupService.GetGroupMemberCache(ctx, &pbgroup.GetGroupMemberCacheReq{
+		GroupID:       groupID,
+		GroupMemberID: opUserID,
+	})
+	if err != nil {
+		l.Errorf("get group member cache failed, groupID: %s, opUserID: %s, err: %v", groupID, opUserID, err)
+		return errx.InternalError.WrapWithError(err)
+	}
+	if memberResp.GetMember().GetRoleLevel() < constant.GroupAdmin {
+		l.Errorf("not group admin, opUserID=%s groupID=%s", opUserID, groupID)
+		return errx.NoPermissionError
+	}
+	return nil
+}
+
+func (l *Logic) SetUserConversationMaxSeq(ctx context.Context, req *pbmsg.SetUserConversationMaxSeqReq) (*pbmsg.SetUserConversationMaxSeqResp, error) {
+	if err := l.requireUserSeqBoundaryOperator(ctx, req.ConversationID, req.OwnerUserID); err != nil {
 		return nil, err
 	}
 

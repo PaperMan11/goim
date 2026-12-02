@@ -81,10 +81,14 @@ func chatConvByMsg(msg *sdkws.MsgData) string {
 		return ""
 	}
 	switch int(msg.SessionType) {
-	case constant.SingleChatType, constant.NotificationChatType:
+	case constant.SingleChatType:
 		return buildConversation(prefix, msg.SendID, msg.RecvID)
 	case constant.WriteGroupChatType, constant.ReadGroupChatType:
 		return buildConversation(prefix, msg.GroupID)
+	case constant.NotificationChatType:
+		// 每用户一个通知收件箱：sn_<recvID>，所有发给他的系统通知（加群申请、退群自通知、
+		// 踢人自通知、好友申请/审批等）都落这里，与聊天会话彻底隔离。
+		return prefixNotification + msg.RecvID
 	}
 	return ""
 }

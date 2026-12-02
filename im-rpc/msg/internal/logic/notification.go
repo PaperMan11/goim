@@ -67,10 +67,10 @@ func (l *Logic) sendDeleteMsgsNotification(ctx context.Context, userID string, c
 	}
 }
 
-// sendDeleteMsgsSelfNotification 仅同步给自己的删除消息通知
+// sendDeleteMsgsSelfNotification 仅同步给自己的删除消息通知，走 sn_ 收件箱
 func (l *Logic) sendDeleteMsgsSelfNotification(ctx context.Context, userID string, conversationID string, seqs []int64) {
 	tips := &sdkws.DeleteMsgsTips{UserID: userID, ConversationID: conversationID, Seqs: seqs}
-	err := l.svcCtx.NotificationSender.SendNotification(ctx, userID, userID, "", constant.DeleteMsgsNotification, constant.SingleChatType, tips)
+	err := l.svcCtx.NotificationSender.SendNotification(ctx, userID, userID, "", constant.DeleteMsgsNotification, constant.NotificationChatType, tips)
 	if err != nil {
 		l.Errorf("send delete msg notification failed, err: %v, userID: %s, conversationID: %s, seqs: %v", err, userID, conversationID, seqs)
 	}

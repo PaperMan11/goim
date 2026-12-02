@@ -162,8 +162,8 @@ func (s *NotificationSender) MemberQuitNotification(ctx context.Context, group *
 
 	groupErr := s.sendNotificationToGroup(ctx, group.GroupID, int32(constant.MemberQuitNotification), tips)
 
-	// 自投递到退群者本人，携带 GroupID 为空，覆盖其多端同步
-	quitErr := s.MsgDispatcher.SendNotification(ctx, quitMember.UserID, quitMember.UserID, "", int32(constant.MemberQuitNotification), msgdispatcher.SessionTypeSingle, tips)
+	// 自投递到退群者本人（sn_ 收件箱），覆盖其多端同步
+	quitErr := s.MsgDispatcher.SendNotification(ctx, quitMember.UserID, quitMember.UserID, "", int32(constant.MemberQuitNotification), msgdispatcher.SessionTypeNotification, tips)
 
 	if groupErr != nil {
 		return groupErr
@@ -210,9 +210,9 @@ func (s *NotificationSender) MemberKickedNotification(ctx context.Context, group
 
 	groupErr := s.sendNotificationToGroup(ctx, group.GroupID, int32(constant.MemberKickedNotification), tips)
 
-	// 被踢成员已不在群内，需单独投递才能收到通知
+	// 被踢成员已不在群内，需单独投递到其 sn_ 收件箱才能收到通知
 	opUserID := mcontext.GetOpUserIDFromContext(ctx)
-	kickedErr := s.MsgDispatcher.SendBatchNotification(ctx, opUserID, kickedUserIDs, int32(constant.MemberKickedNotification), msgdispatcher.SessionTypeSingle, tips)
+	kickedErr := s.MsgDispatcher.SendBatchNotification(ctx, opUserID, kickedUserIDs, int32(constant.MemberKickedNotification), msgdispatcher.SessionTypeNotification, tips)
 
 	if groupErr != nil {
 		return groupErr
@@ -323,7 +323,8 @@ func (s *NotificationSender) GroupDismissedNotification(ctx context.Context, gro
 	}
 	if memberDeleted {
 		opUserID := mcontext.GetOpUserIDFromContext(ctx)
-		return s.MsgDispatcher.SendBatchNotification(ctx, opUserID, memberIDs, int32(constant.GroupDismissedNotification), msgdispatcher.SessionTypeSingle, tips)
+		// 成员已被删除，群维度推送无人可收，逐个投递到各成员的 sn_ 收件箱
+		return s.MsgDispatcher.SendBatchNotification(ctx, opUserID, memberIDs, int32(constant.GroupDismissedNotification), msgdispatcher.SessionTypeNotification, tips)
 	}
 	return s.sendNotificationToGroup(ctx, group.GroupID, int32(constant.GroupDismissedNotification), tips)
 }

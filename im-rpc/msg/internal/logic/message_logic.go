@@ -108,17 +108,14 @@ func (l *Logic) sendReadGroupChatMsg(ctx context.Context, msgData *sdkws.MsgData
 	return l.dispatchUserMsg(ctx, conversationID, msgData)
 }
 
+// sendNotificationMsg 系统通知路由：与 sendSingleChatMsg / sendReadGroupChatMsg 同构，
+// 可靠通知（ReliableNotificationMsg/NoMsg，IsHistory=true）走 commitUserMsgSync：分配 seq、
+// 落库、推进游标，离线端可通过 PullMessageBySeqs 补齐；
+// 不可靠通知（IsHistory=false，如好友申请、typing 信号）维持 transfer-only 旁路。
+// 聊天会话由 chatConvByMsg 按 NotificationChatType → sn_<recvID>（每用户一个通知收件箱）。
 func (l *Logic) sendNotificationMsg(ctx context.Context, msgData *sdkws.MsgData) error {
-	msgDataBytes, err := proto.Marshal(msgData)
-	if err != nil {
-		return err
-	}
-	conversationID := msgprocessor.GetNotificationConversationIDByMsg(msgData)
-	err = l.svcCtx.MsgTransferProducer.PushWithKey(ctx, conversationID, string(msgDataBytes))
-	if err != nil {
-		return err
-	}
-	return nil
+	conversationID := msgprocessor.GetChatConversationIDByMsg(msgData)
+	return l.dispatchUserMsg(ctx, conversationID, msgData)
 }
 
 // dispatchUserMsg 用户消息路由：持久化消息（IsHistory）走同步提交路径，在 ack 返回前
@@ -155,7 +152,7 @@ func (l *Logic) commitUserMsgSync(ctx context.Context, conversationID string, ms
 	if err := l.insertMsgIdempotent(ctx, conversationID, msgData); err != nil {
 		return err
 	}
-	// 通知会话（n_）只承载状态变更，不写入用户会话列表，跳过会话创建。
+	// 通知会话（sn_ 每用户收件箱 / n_ 通知视角）只承载状态变更，不写入用户会话列表，跳过会话创建。
 	if !msgprocessor.IsNotification(conversationID) {
 		if err := l.ensureConversationsForMsgs(ctx, conversationID, []*sdkws.MsgData{msgData}); err != nil {
 			return err
