@@ -656,6 +656,7 @@ func (l *Logic) JoinGroup(ctx context.Context, req *pbgroup.JoinGroupReq) (*pbgr
 			}
 		} else {
 			applyReq.ReqTime = now
+			applyReq.HandleResult = 0
 			if err := l.svcCtx.RequestModel.UpsertGroupRequest(ctx, applyReq); err != nil {
 				l.Errorf("upsert group request failed, groupID: %s, userID: %s, err: %v", groupID, memberID, err)
 				return nil, err

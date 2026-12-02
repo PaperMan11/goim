@@ -153,11 +153,11 @@ func (l *Logic) commitUserMsgSync(ctx context.Context, conversationID string, ms
 		return err
 	}
 	// 通知会话（sn_ 每用户收件箱 / n_ 通知视角）只承载状态变更，不写入用户会话列表，跳过会话创建。
-	if !msgprocessor.IsNotification(conversationID) {
-		if err := l.ensureConversationsForMsgs(ctx, conversationID, []*sdkws.MsgData{msgData}); err != nil {
-			return err
-		}
+	// if !msgprocessor.IsNotification(conversationID) {
+	if err := l.ensureConversationsForMsgs(ctx, conversationID, []*sdkws.MsgData{msgData}); err != nil {
+		return err
 	}
+	// }
 	if err := l.advanceConversationCursor(ctx, conversationID, []*sdkws.MsgData{msgData}); err != nil {
 		return errx.DatabaseError.WrapWithError(err)
 	}
@@ -212,7 +212,7 @@ func (l *Logic) pushToPushTopic(ctx context.Context, conversationID string, msgD
 // ensureConversationsForMsgs 首条消息（seq==1）触发会话创建；会话创建幂等，
 // 同步路径失败重试（重发命中 seq==1 读回）时重复触发由下游兜底。
 func (l *Logic) ensureConversationsForMsgs(ctx context.Context, conversationID string, msgs []*sdkws.MsgData) error {
-	if len(msgs) == 0 || msgs[0].Seq != 1 {
+	if len(msgs) == 0 {
 		return nil
 	}
 
