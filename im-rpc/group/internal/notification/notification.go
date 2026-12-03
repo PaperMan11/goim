@@ -68,6 +68,46 @@ func (s *NotificationSender) getGroupInfo(ctx context.Context, groupID string) (
 	return mconvert.ModelToPbGroupInfo(group), nil
 }
 
+// fillLatestUserInfo 用用户服务的最新资料补全通知载荷里的成员昵称与头像。
+// 群成员表保存的是入群时的快照（建群路径甚至把群名写进了 Nickname，其余路径为空），
+// 用户改资料后也不会回写群成员表，通知若直接用快照会展示过期/空白信息。
+// 查询失败时降级保留快照值，不阻断通知投递；批量接口对 GroupCreated 等大列表友好。
+func (s *NotificationSender) fillLatestUserInfo(ctx context.Context, infos ...*sdkws.GroupMemberFullInfo) {
+	userIDs := make([]string, 0, len(infos))
+	seen := make(map[string]struct{}, len(infos))
+	for _, info := range infos {
+		if info == nil || info.UserID == "" {
+			continue
+		}
+		if _, ok := seen[info.UserID]; ok {
+			continue
+		}
+		seen[info.UserID] = struct{}{}
+		userIDs = append(userIDs, info.UserID)
+	}
+	if len(userIDs) == 0 {
+		return
+	}
+	resp, err := s.UserService.GetDesignateUsers(ctx, &pbuser.GetDesignateUsersReq{UserIDs: userIDs})
+	if err != nil {
+		logx.Errorf("get latest users info for notification failed, userCount: %d, err: %v", len(userIDs), err)
+		return
+	}
+	byID := make(map[string]*sdkws.UserInfo, len(resp.UsersInfo))
+	for _, u := range resp.UsersInfo {
+		byID[u.UserID] = u
+	}
+	for _, info := range infos {
+		if info == nil {
+			continue
+		}
+		if u, ok := byID[info.UserID]; ok {
+			info.Nickname = u.Nickname
+			info.FaceURL = u.FaceURL
+		}
+	}
+}
+
 func (s *NotificationSender) getGroupApplyRequest(ctx context.Context, groupID string, userID string) (*sdkws.GroupRequest, error) {
 	applyReq, err := s.RequestModel.FindGroupRequest(ctx, userID, groupID)
 	if err != nil {
@@ -134,6 +174,8 @@ func (s *NotificationSender) GroupCreatedNotification(ctx context.Context, group
 		GroupMemberVersion:   version,
 		GroupMemberVersionID: versionID,
 	}
+	s.fillLatestUserInfo(ctx, tips.OpUser, tips.GroupOwnerUser)
+	s.fillLatestUserInfo(ctx, tips.MemberList...)
 	return s.sendNotificationToGroup(ctx, group.GroupID, int32(constant.GroupCreatedNotification), tips)
 }
 
@@ -145,6 +187,7 @@ func (s *NotificationSender) GroupInfoSetNotification(ctx context.Context, group
 		GroupMemberVersion:   version,
 		GroupMemberVersionID: versionID,
 	}
+	s.fillLatestUserInfo(ctx, tips.OpUser)
 	return s.sendNotificationToGroup(ctx, group.GroupID, int32(constant.GroupInfoSetNotification), tips)
 }
 
@@ -159,6 +202,7 @@ func (s *NotificationSender) MemberQuitNotification(ctx context.Context, group *
 		GroupMemberVersion:   version,
 		GroupMemberVersionID: versionID,
 	}
+	s.fillLatestUserInfo(ctx, tips.QuitUser)
 
 	groupErr := s.sendNotificationToGroup(ctx, group.GroupID, int32(constant.MemberQuitNotification), tips)
 
@@ -180,6 +224,7 @@ func (s *NotificationSender) MemberEnterNotification(ctx context.Context, group 
 		GroupMemberVersion:   version,
 		GroupMemberVersionID: versionID,
 	}
+	s.fillLatestUserInfo(ctx, tips.EntrantUser)
 	return s.sendNotificationToGroup(ctx, group.GroupID, int32(constant.MemberEnterNotification), tips)
 }
 
@@ -207,6 +252,8 @@ func (s *NotificationSender) MemberKickedNotification(ctx context.Context, group
 			tips.OpUser = mconvert.ModelToPbGroupMemberInfo(opMember)
 		}
 	}
+	s.fillLatestUserInfo(ctx, tips.OpUser)
+	s.fillLatestUserInfo(ctx, tips.KickedUserList...)
 
 	groupErr := s.sendNotificationToGroup(ctx, group.GroupID, int32(constant.MemberKickedNotification), tips)
 
@@ -242,11 +289,13 @@ func (s *NotificationSender) AcceptGroupApplicationNotification(ctx context.Cont
 		receivers[adminID] = 1
 	}
 	receivers[userID] = 0
+	opUserInfo := mconvert.ModelToPbGroupMemberInfo(opMember)
+	s.fillLatestUserInfo(ctx, opUserInfo)
 
 	for recvID, receiverAs := range receivers {
 		tips := &sdkws.GroupApplicationAcceptedTips{
 			Group:      groupInfo,
-			OpUser:     mconvert.ModelToPbGroupMemberInfo(opMember),
+			OpUser:     opUserInfo,
 			HandleMsg:  handleMsg,
 			ReceiverAs: receiverAs,
 			Uuid:       group.GroupID,
@@ -280,11 +329,13 @@ func (s *NotificationSender) RejectGroupApplicationNotification(ctx context.Cont
 		receivers[adminID] = 1
 	}
 	receivers[userID] = 0
+	opUserInfo := mconvert.ModelToPbGroupMemberInfo(opMember)
+	s.fillLatestUserInfo(ctx, opUserInfo)
 
 	for recvID, receiverAs := range receivers {
 		tips := &sdkws.GroupApplicationRejectedTips{
 			Group:      groupInfo,
-			OpUser:     mconvert.ModelToPbGroupMemberInfo(opMember),
+			OpUser:     opUserInfo,
 			HandleMsg:  handleMsg,
 			ReceiverAs: receiverAs,    // 接收者身份(1-管理员, 0-申请人)
 			Uuid:       group.GroupID, // 申请唯一标识
@@ -309,6 +360,7 @@ func (s *NotificationSender) GroupOwnerTransferredNotification(ctx context.Conte
 		GroupMemberVersion:   version,
 		GroupMemberVersionID: versionID,
 	}
+	s.fillLatestUserInfo(ctx, tips.OpUser, tips.NewGroupOwner, tips.OldGroupOwnerInfo)
 	return s.sendNotificationToGroup(ctx, group.GroupID, int32(constant.GroupOwnerTransferredNotification), tips)
 }
 
@@ -321,6 +373,7 @@ func (s *NotificationSender) GroupDismissedNotification(ctx context.Context, gro
 		OpUser:        mconvert.ModelToPbGroupMemberInfo(groupOwner),
 		OperationTime: time.Now().UnixMilli(),
 	}
+	s.fillLatestUserInfo(ctx, tips.OpUser)
 	if memberDeleted {
 		opUserID := mcontext.GetOpUserIDFromContext(ctx)
 		// 成员已被删除，群维度推送无人可收，逐个投递到各成员的 sn_ 收件箱
@@ -338,6 +391,7 @@ func (s *NotificationSender) GroupMutedNotification(ctx context.Context, group *
 		GroupMemberVersion:   version,
 		GroupMemberVersionID: versionID,
 	}
+	s.fillLatestUserInfo(ctx, tips.OpUser)
 	return s.sendNotificationToGroup(ctx, group.GroupID, int32(constant.GroupMutedNotification), tips)
 }
 
@@ -350,6 +404,7 @@ func (s *NotificationSender) GroupCancelMutedNotification(ctx context.Context, g
 		GroupMemberVersion:   version,
 		GroupMemberVersionID: versionID,
 	}
+	s.fillLatestUserInfo(ctx, tips.OpUser)
 	return s.sendNotificationToGroup(ctx, group.GroupID, int32(constant.GroupCancelMutedNotification), tips)
 }
 
@@ -364,6 +419,7 @@ func (s *NotificationSender) GroupMemberMutedNotification(ctx context.Context, g
 		GroupMemberVersion:   version,
 		GroupMemberVersionID: versionID,
 	}
+	s.fillLatestUserInfo(ctx, tips.OpUser, tips.MutedUser)
 	return s.sendNotificationToGroup(ctx, group.GroupID, int32(constant.GroupMemberMutedNotification), tips)
 }
 
@@ -377,6 +433,7 @@ func (s *NotificationSender) GroupMemberCancelMutedNotification(ctx context.Cont
 		GroupMemberVersion:   version,
 		GroupMemberVersionID: versionID,
 	}
+	s.fillLatestUserInfo(ctx, tips.OpUser, tips.MutedUser)
 	return s.sendNotificationToGroup(ctx, group.GroupID, int32(constant.GroupMemberCancelMutedNotification), tips)
 }
 
@@ -391,6 +448,7 @@ func (s *NotificationSender) SetGroupAdminNotification(ctx context.Context, grou
 		GroupMemberVersion:   version,
 		GroupMemberVersionID: versionID,
 	}
+	s.fillLatestUserInfo(ctx, tips.OpUser, tips.ChangedUser)
 	return s.sendNotificationToGroup(ctx, group.GroupID, int32(constant.GroupMemberSetToAdminNotification), tips)
 }
 
@@ -405,6 +463,7 @@ func (s *NotificationSender) SetToOrdinaryUserNotification(ctx context.Context, 
 		GroupMemberVersion:   version,
 		GroupMemberVersionID: versionID,
 	}
+	s.fillLatestUserInfo(ctx, tips.OpUser, tips.ChangedUser)
 	return s.sendNotificationToGroup(ctx, group.GroupID, int32(constant.GroupMemberSetToOrdinaryUserNotification), tips)
 }
 
@@ -419,6 +478,7 @@ func (s *NotificationSender) UpdateGroupMemberInfoNotification(ctx context.Conte
 		GroupMemberVersion:   version,
 		GroupMemberVersionID: versionID,
 	}
+	s.fillLatestUserInfo(ctx, tips.OpUser, tips.ChangedUser)
 	return s.sendNotificationToGroup(ctx, group.GroupID, int32(constant.GroupMemberInfoSetNotification), tips)
 }
 
@@ -437,5 +497,7 @@ func (s *NotificationSender) InviteGroupMemberNotification(ctx context.Context, 
 		GroupMemberVersion:   version,
 		GroupMemberVersionID: versionID,
 	}
+	s.fillLatestUserInfo(ctx, tips.OpUser, tips.InviterUser)
+	s.fillLatestUserInfo(ctx, tips.InvitedUserList...)
 	return s.sendNotificationToGroup(ctx, group.GroupID, int32(constant.MemberInvitedNotification), tips)
 }
