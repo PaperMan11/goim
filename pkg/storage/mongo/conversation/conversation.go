@@ -29,6 +29,8 @@ type ConversationModel interface {
 	FindConversationsByOwner(ctx context.Context, ownerUserID string) ([]*model.Conversation, error)
 	FindPinnedConversationIDs(ctx context.Context, ownerUserID string) ([]string, error)
 	FindConversationsByIDs(ctx context.Context, ownerUserID string, convIDs []string) ([]*model.Conversation, error)
+	// FindConversationOwners 返回 ownerIDs 中已存在该会话的 owner 列表，用于会话创建的幂等判断
+	FindConversationOwners(ctx context.Context, ownerIDs []string, conversationID string) ([]string, error)
 	UpdateConversation(ctx context.Context, owner, convID string, updates map[string]any) error
 	UpdateConversations(ctx context.Context, ownerUserID string, convIDs []string, updates map[string]any) error
 	DeleteConversation(ctx context.Context, owner, convID string) error
@@ -182,6 +184,29 @@ func (m *defaultConversationModel) FindConversationsByIDs(ctx context.Context, o
 		return nil, err
 	}
 	return convs, nil
+}
+
+func (m *defaultConversationModel) FindConversationOwners(ctx context.Context, ownerIDs []string, conversationID string) ([]string, error) {
+	if len(ownerIDs) == 0 || conversationID == "" {
+		return nil, nil
+	}
+	type tempItem struct {
+		OwnerUserID string `bson:"owner_user_id"`
+	}
+	var items []tempItem
+	filter := bson.M{
+		"owner_user_id":   bson.M{"$in": ownerIDs},
+		"conversation_id": conversationID,
+	}
+	opts := options.Find().SetProjection(bson.M{"owner_user_id": 1})
+	if err := m.convMod.Find(ctx, &items, filter, opts); err != nil {
+		return nil, err
+	}
+	owners := make([]string, 0, len(items))
+	for _, item := range items {
+		owners = append(owners, item.OwnerUserID)
+	}
+	return owners, nil
 }
 
 func (m *defaultConversationModel) UpdateConversation(ctx context.Context, owner, convID string, updates map[string]any) error {

@@ -12,6 +12,7 @@ import (
 
 	"github.com/PaperMan11/goim/pkg/apiresp/errx"
 	"github.com/PaperMan11/goim/pkg/mconvert"
+	"github.com/PaperMan11/goim/pkg/msgprocessor"
 	"github.com/PaperMan11/goim/pkg/protocol/constant"
 	pbconversation "github.com/PaperMan11/goim/pkg/protocol/conversation"
 	pbgroup "github.com/PaperMan11/goim/pkg/protocol/group"
@@ -163,6 +164,10 @@ func (l *Logic) GetConversationIDs(ctx context.Context, req *pbconversation.GetC
 
 	convIDs := make([]string, 0, len(convs))
 	for _, c := range convs {
+		// 历史遗留的 sn_/n_ 通知会话文档不进入同步集，避免客户端把它当业务会话展示。
+		if msgprocessor.IsNotification(c.ConversationID) {
+			continue
+		}
 		convIDs = append(convIDs, c.ConversationID)
 	}
 
@@ -190,6 +195,10 @@ func (l *Logic) GetUserConversationIDsHash(ctx context.Context, req *pbconversat
 
 	convIDs := make([]string, 0, len(convs))
 	for _, c := range convs {
+		// 与 GetConversationIDs 保持同一口径，否则哈希与同步集不一致会导致反复全量。
+		if msgprocessor.IsNotification(c.ConversationID) {
+			continue
+		}
 		convIDs = append(convIDs, c.ConversationID)
 	}
 
@@ -214,6 +223,10 @@ func (l *Logic) GetOwnerConversation(ctx context.Context, req *pbconversation.Ge
 		l.Errorf("find conversations by owner failed, userID: %s, err: %v", userID, err)
 		return nil, err
 	}
+	// 通知会话（sn_/n_）不是业务会话，不进入列表分页
+	convs = slices.DeleteFunc(convs, func(c *model.Conversation) bool {
+		return c == nil || msgprocessor.IsNotification(c.ConversationID)
+	})
 
 	pagination := req.GetPagination()
 	page := int(pagination.GetPageNumber())
@@ -270,6 +283,8 @@ func (l *Logic) GetSortedConversationList(ctx context.Context, req *pbconversati
 		}
 		filterIDs = ids
 	}
+	// 通知会话（sn_/n_）不是业务会话，不进入列表与总数
+	filterIDs = slices.DeleteFunc(filterIDs, msgprocessor.IsNotification)
 
 	// 分页查询
 	total := int64(len(filterIDs))
@@ -1053,49 +1068,73 @@ func (l *Logic) CreateSingleChatConversations(ctx context.Context, req *pbconver
 	if convType == 0 {
 		convType = int32(constant.SingleChatType)
 	}
+	// 通知收件箱（sn_/n_）不是业务会话：禁止写入 im_conversations，
+	// 否则会进入用户会话列表与会话同步集，客户端会显示一条"污染会话"。
+	if msgprocessor.IsNotification(conversationID) {
+		l.Infof("skip creating notification conversation, conversationID: %s", conversationID)
+		return &pbconversation.CreateSingleChatConversationsResp{}, nil
+	}
 
 	//if err := l.requireAdmin(); err != nil {
 	//	return nil, err
 	//}
 
 	now := timex.Now()
-	// 双向创建会话
-	convA := &model.Conversation{
-		OwnerUserID:      sendID,
-		ConversationID:   conversationID,
-		RecvMsgOpt:       0,
-		ConversationType: convType,
-		UserID:           recvID,
-		UpdatedAt:        now,
+	// 双向创建会话：先剔除已存在的 owner，只有真正新建的会话才写版本日志与发变更通知，
+	// 避免重试/重复调用把版本号反复推进。
+	owners := []string{sendID}
+	if recvID != sendID {
+		owners = append(owners, recvID)
 	}
-	convB := &model.Conversation{
-		OwnerUserID:      recvID,
-		ConversationID:   conversationID,
-		RecvMsgOpt:       0,
-		ConversationType: convType,
-		UserID:           sendID,
-		UpdatedAt:        now,
+	existingOwners, err := l.svcCtx.ConversationModel.FindConversationOwners(ctx, owners, conversationID)
+	if err != nil {
+		l.Errorf("find existing single chat conversations failed, sendID: %s, recvID: %s, err: %v", sendID, recvID, err)
+		return nil, err
+	}
+	existed := make(map[string]struct{}, len(existingOwners))
+	for _, uid := range existingOwners {
+		existed[uid] = struct{}{}
+	}
+	convs := make([]*model.Conversation, 0, len(owners))
+	createdOwners := make([]string, 0, len(owners))
+	for _, uid := range owners {
+		if _, ok := existed[uid]; ok {
+			continue
+		}
+		peerID := recvID
+		if uid == recvID {
+			peerID = sendID
+		}
+		createdOwners = append(createdOwners, uid)
+		convs = append(convs, &model.Conversation{
+			OwnerUserID:      uid,
+			ConversationID:   conversationID,
+			RecvMsgOpt:       0,
+			ConversationType: convType,
+			UserID:           peerID,
+			UpdatedAt:        now,
+		})
+	}
+	if len(convs) == 0 {
+		return &pbconversation.CreateSingleChatConversationsResp{}, nil
 	}
 
-	if err := l.svcCtx.ConversationModel.InsertConversation(ctx, []*model.Conversation{convA, convB}); err != nil {
+	if err := l.svcCtx.ConversationModel.InsertConversation(ctx, convs); err != nil {
 		l.Errorf("insert single chat conversations failed, sendID: %s, recvID: %s, err: %v", sendID, recvID, err)
 		return nil, err
 	}
 
-	// 对两个用户写版本日志（Insert）：跨主体单次 BulkWrite，替代逐用户 2 次 Mongo 往返
-	// （自聊场景 sendID == recvID 由批量接口内部去重）
-	dids := []string{model.ConversationDID(sendID), model.ConversationDID(recvID)}
+	// 对新建会话的用户写版本日志（Insert）：跨主体单次 BulkWrite，替代逐用户 Mongo 往返
+	dids := make([]string, 0, len(createdOwners))
+	for _, uid := range createdOwners {
+		dids = append(dids, model.ConversationDID(uid))
+	}
 	if err := l.svcCtx.VersionLogModel.IncrVersionLogBatchDIDs(ctx, dids, conversationID, model.VersionStateInsert); err != nil {
 		l.Errorf("incr version log for conv insert failed, sendID: %s, recvID: %s, conv: %s, err: %v", sendID, recvID, conversationID, err)
 	}
 
-	// 通知双方会话列表发生变更：在线端实时收到后发起增量同步，离线端靠登录后补齐
-	// 自己给自己发消息时（sendID == recvID）只需通知一次，避免客户端重复发起同步
-	notifyUsers := []string{sendID}
-	if recvID != sendID {
-		notifyUsers = append(notifyUsers, recvID)
-	}
-	for _, uid := range notifyUsers {
+	// 通知新建会话的用户会话列表发生变更：在线端实时收到后发起增量同步，离线端靠登录后补齐
+	for _, uid := range createdOwners {
 		if err := l.svcCtx.NotificationSender.ConversationChangeNotification(ctx, uid, []string{conversationID}); err != nil {
 			l.Errorf("send conversation change notification failed, owner: %s, conv: %s, err: %v", uid, conversationID, err)
 		}
@@ -1119,8 +1158,24 @@ func (l *Logic) CreateGroupChatConversations(ctx context.Context, req *pbconvers
 	//}
 
 	now := timex.Now()
+	// 幂等：先剔除已存在的会话，只有真正新建的会话才写版本日志与发变更通知，
+	// 避免重试/重复调用把版本号反复推进（表现为每条消息会话版本 +1）。
+	existingOwners, err := l.svcCtx.ConversationModel.FindConversationOwners(ctx, userIDs, conversationID)
+	if err != nil {
+		l.Errorf("find existing group chat conversations failed, groupID: %s, conv: %s, err: %v", groupID, conversationID, err)
+		return nil, err
+	}
+	existed := make(map[string]struct{}, len(existingOwners))
+	for _, uid := range existingOwners {
+		existed[uid] = struct{}{}
+	}
+	newUserIDs := make([]string, 0, len(userIDs))
 	convs := make([]*model.Conversation, 0, len(userIDs))
 	for _, uid := range userIDs {
+		if _, ok := existed[uid]; ok {
+			continue
+		}
+		newUserIDs = append(newUserIDs, uid)
 		convs = append(convs, &model.Conversation{
 			OwnerUserID:      uid,
 			ConversationID:   conversationID,
@@ -1130,6 +1185,9 @@ func (l *Logic) CreateGroupChatConversations(ctx context.Context, req *pbconvers
 			UpdatedAt:        now,
 		})
 	}
+	if len(convs) == 0 {
+		return &pbconversation.CreateGroupChatConversationsResp{}, nil
+	}
 
 	if err := l.svcCtx.ConversationModel.InsertConversation(ctx, convs); err != nil {
 		l.Errorf("insert group chat conversations failed, groupID: %s, err: %v", groupID, err)
@@ -1138,17 +1196,17 @@ func (l *Logic) CreateGroupChatConversations(ctx context.Context, req *pbconvers
 
 	// 对每个用户写版本日志（Insert）：所有用户共用同一 conversationID，
 	// 跨主体单次 BulkWrite 完成全部成员的版本推进，Mongo 往返从 N 次降为 1 次
-	dids := make([]string, 0, len(userIDs))
-	for _, uid := range userIDs {
+	dids := make([]string, 0, len(newUserIDs))
+	for _, uid := range newUserIDs {
 		dids = append(dids, model.ConversationDID(uid))
 	}
 	if err := l.svcCtx.VersionLogModel.IncrVersionLogBatchDIDs(ctx, dids, conversationID, model.VersionStateInsert); err != nil {
 		l.Errorf("incr version log for group conv insert failed, groupID: %s, conv: %s, memberCount: %d, err: %v",
-			groupID, conversationID, len(userIDs), err)
+			groupID, conversationID, len(newUserIDs), err)
 	}
 
 	// 通知每个群成员会话列表发生变更：在线端实时收到后发起增量同步，离线端靠登录后补齐
-	for _, uid := range userIDs {
+	for _, uid := range newUserIDs {
 		if err := l.svcCtx.NotificationSender.ConversationChangeNotification(ctx, uid, []string{conversationID}); err != nil {
 			l.Errorf("send group conv change notification failed, owner: %s, conv: %s, err: %v", uid, conversationID, err)
 		}

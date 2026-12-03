@@ -152,12 +152,13 @@ func (l *Logic) commitUserMsgSync(ctx context.Context, conversationID string, ms
 	if err := l.insertMsgIdempotent(ctx, conversationID, msgData); err != nil {
 		return err
 	}
-	// 通知会话（sn_ 每用户收件箱 / n_ 通知视角）只承载状态变更，不写入用户会话列表，跳过会话创建。
-	// if !msgprocessor.IsNotification(conversationID) {
-	if err := l.ensureConversationsForMsgs(ctx, conversationID, []*sdkws.MsgData{msgData}); err != nil {
-		return err
+	// 通知会话（sn_ 每用户收件箱 / n_ 通知视角）只承载状态变更，不写入用户会话列表，
+	// 否则 GetConversationIDs 会把它带进客户端同步集，形成可见的"污染会话"。
+	if !msgprocessor.IsNotification(conversationID) {
+		if err := l.ensureConversationsForMsgs(ctx, conversationID, []*sdkws.MsgData{msgData}); err != nil {
+			return err
+		}
 	}
-	// }
 	if err := l.advanceConversationCursor(ctx, conversationID, []*sdkws.MsgData{msgData}); err != nil {
 		return errx.DatabaseError.WrapWithError(err)
 	}
@@ -212,7 +213,7 @@ func (l *Logic) pushToPushTopic(ctx context.Context, conversationID string, msgD
 // ensureConversationsForMsgs 首条消息（seq==1）触发会话创建；会话创建幂等，
 // 同步路径失败重试（重发命中 seq==1 读回）时重复触发由下游兜底。
 func (l *Logic) ensureConversationsForMsgs(ctx context.Context, conversationID string, msgs []*sdkws.MsgData) error {
-	if len(msgs) == 0 {
+	if len(msgs) == 0 || msgs[0].Seq != 1 {
 		return nil
 	}
 
@@ -1501,9 +1502,11 @@ func (l *Logic) AddMsgs(ctx context.Context, req *pbmsg.AddMsgsReq) (*pbmsg.AddM
 			}
 		}
 	}
-	// 消费侧兜底路径与发送同步路径共用持久化方法：首条建会话（幂等）→ 批量落库 → 游标推进
-	if err := l.ensureConversationsForMsgs(ctx, conversationID, msgs); err != nil {
-		return nil, err
+	// 消费侧兜底路径同理跳过通知会话，避免 sn_ 被写入用户会话列表。
+	if !msgprocessor.IsNotification(conversationID) {
+		if err := l.ensureConversationsForMsgs(ctx, conversationID, msgs); err != nil {
+			return nil, err
+		}
 	}
 
 	modelMsgs := make([]*model.MsgDataModel, 0, len(msgs))
