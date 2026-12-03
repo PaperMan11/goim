@@ -693,6 +693,11 @@ func (l *Logic) QuitGroup(ctx context.Context, req *pbgroup.QuitGroupReq) (*pbgr
 	if groupID == "" || userID == "" {
 		return nil, errx.ArgsError.Wrap("groupID and userID are required")
 	}
+	// 只能退自己（IM 管理员可代操作）：a2r 只按 body 绑定 UserID，不校验 token，
+	// 缺少此校验时任何登录用户都能替他人退群。
+	if err := l.requireSelfOrAdmin(userID); err != nil {
+		return nil, err
+	}
 
 	group, err := l.requireGroupNotDismissed(ctx, groupID)
 	if err != nil {

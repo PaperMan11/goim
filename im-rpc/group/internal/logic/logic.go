@@ -67,7 +67,7 @@ func (l *Logic) isSuperAdmin(userID string) bool {
 		return false
 	}
 	if !ok {
-		l.Errorf("not admin, userID=%s", userID)
+		l.Debugf("not admin, userID=%s", userID)
 		return false
 	}
 	return true
