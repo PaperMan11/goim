@@ -612,6 +612,23 @@ func (l *Logic) JoinGroup(ctx context.Context, req *pbgroup.JoinGroupReq) (*pbgr
 			return nil, err
 		}
 
+		// 存量成员的群实体（memberCount）已变化：推进其 JoinGroupDID(Update)，
+		// 否则其 joinGroups 增量感知不到新成员，会话标题旁的人数与成员列表双双过期
+		if memberIDs, err := l.svcCtx.GroupModel.FindMemberIDsByGroup(ctx, groupID); err == nil {
+			dids := make([]string, 0, len(memberIDs))
+			for _, id := range memberIDs {
+				if id == memberID {
+					continue
+				}
+				dids = append(dids, model.JoinGroupDID(id))
+			}
+			if len(dids) > 0 {
+				if err := l.svcCtx.VersionLogModel.IncrVersionLogBatchDIDs(ctx, dids, groupID, model.VersionStateUpdate); err != nil {
+					l.Errorf("incr version log for existing members join group update failed, groupID: %s, err: %v", groupID, err)
+				}
+			}
+		}
+
 		// 解冻可见消息上界（重新入群场景必须重置，否则被冻结在旧 seq）
 		l.resetConversationMaxSeq(ctx, groupID, []string{memberID})
 
@@ -1580,6 +1597,23 @@ func (l *Logic) GroupApplicationResponse(ctx context.Context, req *pbgroup.Group
 		// 否则 get_incremental_join_groups 感知不到该群（与 JoinGroup 保持一致）
 		if _, err := l.svcCtx.VersionLogModel.IncrVersionLog(ctx, model.JoinGroupDID(fromUserID), groupID, model.VersionStateInsert); err != nil {
 			l.Errorf("incr version log for join group insert failed, userID: %s, groupID: %s, err: %v", fromUserID, groupID, err)
+		}
+
+		// 存量成员的群实体（memberCount）已变化：推进其 JoinGroupDID(Update)，
+		// 否则其 joinGroups 增量感知不到新成员，会话标题旁的人数与成员列表双双过期
+		if memberIDs, err := l.svcCtx.GroupModel.FindMemberIDsByGroup(ctx, groupID); err == nil {
+			dids := make([]string, 0, len(memberIDs))
+			for _, id := range memberIDs {
+				if id == fromUserID {
+					continue
+				}
+				dids = append(dids, model.JoinGroupDID(id))
+			}
+			if len(dids) > 0 {
+				if err := l.svcCtx.VersionLogModel.IncrVersionLogBatchDIDs(ctx, dids, groupID, model.VersionStateUpdate); err != nil {
+					l.Errorf("incr version log for existing members join group update failed, groupID: %s, err: %v", groupID, err)
+				}
+			}
 		}
 
 		// 通知群内其他成员有新成员加入（申请人此时尚未入群，走下方针对申请人的申请结果通知）
