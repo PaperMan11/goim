@@ -1641,6 +1641,19 @@ func (l *Logic) GetGroupApplicationList(ctx context.Context, req *pbgroup.GetGro
 	fromUserID := req.GetFromUserID()
 	groupIDs := req.GetGroupIDs()
 
+	// 入群申请只对群主/管理员可见：
+	//   - 非系统管理员只能查询自己的视角（fromUserID 必须是自己）；
+	//   - 显式指定 groupIDs 时逐个群校验操作者角色，避免普通成员指定 groupID 绕过管理员过滤；
+	//   - 未指定 groupIDs 时只保留操作者担任群主/管理员的群。
+	opUserID := mcontext.GetOpUserIDFromContext(l.ctx)
+	isSuperAdmin := false
+	if fromUserID == "" || fromUserID != opUserID {
+		if err := l.requireAdmin(); err != nil {
+			return nil, err
+		}
+		isSuperAdmin = true
+	}
+
 	if len(groupIDs) == 0 && fromUserID != "" {
 		userGroups, err := l.svcCtx.GroupModel.FindMembersByUser(ctx, fromUserID)
 		if err != nil {
@@ -1650,6 +1663,12 @@ func (l *Logic) GetGroupApplicationList(ctx context.Context, req *pbgroup.GetGro
 		for _, member := range userGroups {
 			if member.RoleLevel >= constant.GroupAdmin {
 				groupIDs = append(groupIDs, member.GroupID)
+			}
+		}
+	} else if !isSuperAdmin {
+		for _, groupID := range groupIDs {
+			if _, _, err := l.requireGroupAdmin(ctx, groupID); err != nil {
+				return nil, err
 			}
 		}
 	}
