@@ -37,6 +37,10 @@ func (s *ConversationServer) SetConversation(ctx context.Context, req *pbreconve
 	return logic.NewLogic(ctx, s.svcCtx).SetConversation(ctx, req)
 }
 
+func (s *ConversationServer) SetConversationGroupStatus(ctx context.Context, req *pbreconversation.SetConversationGroupStatusReq) (*pbreconversation.SetConversationGroupStatusResp, error) {
+	return logic.NewLogic(ctx, s.svcCtx).SetConversationGroupStatus(ctx, req)
+}
+
 func (s *ConversationServer) GetRecvMsgNotNotifyUserIDs(ctx context.Context, req *pbreconversation.GetRecvMsgNotNotifyUserIDsReq) (*pbreconversation.GetRecvMsgNotNotifyUserIDsResp, error) {
 	return logic.NewLogic(ctx, s.svcCtx).GetRecvMsgNotNotifyUserIDs(ctx, req)
 }

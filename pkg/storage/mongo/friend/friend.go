@@ -11,6 +11,7 @@ import (
 	"github.com/zeromicro/go-zero/core/syncx"
 	"go.mongodb.org/mongo-driver/v2/bson"
 	"go.mongodb.org/mongo-driver/v2/mongo"
+	"go.mongodb.org/mongo-driver/v2/mongo/options"
 )
 
 var (
@@ -48,23 +49,66 @@ func NewFriendModel(friendMod, blackMod *mon.Model, barrier syncx.SingleFlight, 
 		friendMod: friendMod,
 		blackMod:  blackMod,
 	}
+	_ = m.ensureFriendIndexes(context.Background())
 	if !enableCache || rdb == nil {
 		return m
 	}
 	return NewCachedFriendModel(m, rdb, barrier)
 }
 
+// ensureFriendIndexes 幂等创建 friend + black 集合的唯一索引。
+// 写路径已经把 InsertFriends/InsertBlack 改成 upsert，唯一索引作为最后一道防线。
+func (m *defaultFriendModel) ensureFriendIndexes(ctx context.Context) error {
+	for _, pair := range []struct {
+		col  *mon.Model
+		keys bson.D
+		name string
+	}{
+		{m.friendMod, bson.D{{Key: "owner_user_id", Value: 1}, {Key: "friend_user_id", Value: 1}}, "uniq_friend"},
+		{m.blackMod, bson.D{{Key: "owner_user_id", Value: 1}, {Key: "black_user_id", Value: 1}}, "uniq_black"},
+	} {
+		idx := mongo.IndexModel{
+			Keys:    pair.keys,
+			Options: options.Index().SetUnique(true).SetName(pair.name),
+		}
+		if _, err := pair.col.Collection.Indexes().CreateOne(ctx, idx); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func (m *defaultFriendModel) InsertFriend(ctx context.Context, friend *model.Friend) error {
-	_, err := m.friendMod.Collection.InsertOne(ctx, friend)
+	if friend == nil || friend.OwnerUserID == "" || friend.FriendUserID == "" {
+		return errors.New("invalid friend: owner_user_id/friend_user_id must not be empty")
+	}
+	filter := bson.M{"owner_user_id": friend.OwnerUserID, "friend_user_id": friend.FriendUserID}
+	opts := options.UpdateOne().SetUpsert(true)
+	_, err := m.friendMod.Collection.UpdateOne(ctx, filter, bson.M{"$set": friend}, opts)
 	return err
 }
 
+// InsertFriends 批量建立好友关系，用 BulkWrite + upsert 实现幂等。
+// 双方同时发好友请求 / 并发通过请求只会产生一条文档。
 func (m *defaultFriendModel) InsertFriends(ctx context.Context, friends []*model.Friend) error {
-	var docs []any
-	for _, f := range friends {
-		docs = append(docs, f)
+	if len(friends) == 0 {
+		return nil
 	}
-	_, err := m.friendMod.Collection.InsertMany(ctx, docs)
+	ops := make([]mongo.WriteModel, 0, len(friends))
+	for _, f := range friends {
+		if f == nil || f.OwnerUserID == "" || f.FriendUserID == "" {
+			continue
+		}
+		filter := bson.M{"owner_user_id": f.OwnerUserID, "friend_user_id": f.FriendUserID}
+		ops = append(ops, mongo.NewUpdateOneModel().
+			SetFilter(filter).
+			SetUpdate(bson.M{"$set": f}).
+			SetUpsert(true))
+	}
+	if len(ops) == 0 {
+		return nil
+	}
+	_, err := m.friendMod.Collection.BulkWrite(ctx, ops)
 	return err
 }
 
@@ -158,7 +202,12 @@ func (m *defaultFriendModel) CountFriends(ctx context.Context, owner string) (in
 }
 
 func (m *defaultFriendModel) InsertBlack(ctx context.Context, black *model.Black) error {
-	_, err := m.blackMod.Collection.InsertOne(ctx, black)
+	if black == nil || black.OwnerUserID == "" || black.BlackUserID == "" {
+		return errors.New("invalid black: owner_user_id/black_user_id must not be empty")
+	}
+	filter := bson.M{"owner_user_id": black.OwnerUserID, "black_user_id": black.BlackUserID}
+	opts := options.UpdateOne().SetUpsert(true)
+	_, err := m.blackMod.Collection.UpdateOne(ctx, filter, bson.M{"$set": black}, opts)
 	return err
 }
 

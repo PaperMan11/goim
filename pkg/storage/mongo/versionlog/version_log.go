@@ -45,10 +45,23 @@ type defaultVersionLogModel struct {
 
 func NewVersionLogModel(versionMod *mon.Model, barrier syncx.SingleFlight, rdb goredis.UniversalClient, enableCache bool) VersionLogModel {
 	m := &defaultVersionLogModel{versionMod: versionMod}
+	_ = m.ensureIndexes(context.Background())
 	if !enableCache || rdb == nil {
 		return m
 	}
 	return NewCachedVersionLogModel(m, rdb, barrier)
+}
+
+// ensureIndexes 幂等建唯一索引 (d_id)。
+// 每个 DID 一个文档；IncrVersionLog / IncrVersionLogBatch / BatchDIDs 都是 upsert，
+// 唯一索引是最后一道防线。
+func (m *defaultVersionLogModel) ensureIndexes(ctx context.Context) error {
+	idx := mongo.IndexModel{
+		Keys:    bson.D{{Key: "d_id", Value: 1}},
+		Options: options.Index().SetUnique(true).SetName("uniq_version_log_did"),
+	}
+	_, err := m.versionMod.Collection.Indexes().CreateOne(ctx, idx)
+	return err
 }
 
 func (m *defaultVersionLogModel) IncrVersionLog(ctx context.Context, did, eid string, state int32) (*model.VersionLog, error) {

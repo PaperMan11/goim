@@ -14,4 +14,5 @@ type Config struct {
 
 	UserRpc rpcclient.RpcConf
 	MsgRpc  rpcclient.RpcConf
+	ConvRpc rpcclient.RpcConf
 }

@@ -11,6 +11,14 @@ import "wrapperspb/wrapperspb.proto";
 
 // ================================ 数据结构 ================================
 
+// 群会话状态(会话级)：用于群成员离开群/群解散后保留只读历史
+// 枚举值统一加 GROUP_STATUS_ 前缀，避免 proto3 枚举值在文件作用域内冲突
+enum GroupStatus {
+  GROUP_STATUS_NORMAL = 0;    // 正常在群
+  GROUP_STATUS_QUIT = 1;      // 已退出/被踢出群，会话只读
+  GROUP_STATUS_DISMISSED = 2; // 群已解散，会话只读
+}
+
 // 会话信息
 message Conversation {
   string ownerUserID = 1;           // 会话所有者ID
@@ -30,6 +38,7 @@ message Conversation {
   int64 msgDestructTime = 15;       // 消息销毁时间戳
   int64 latestMsgDestructTime = 16; // 最新消息销毁时间戳
   bool isMsgDestruct = 17;          // 是否开启消息销毁
+  GroupStatus groupStatus = 18;     // 群会话状态(退群/解散后保留只读历史)
 }
 
 // 会话请求参数(可选字段)
@@ -368,6 +377,16 @@ message DeleteConversationsReq {
 // 删除会话响应
 message DeleteConversationsResp {}
 
+// 设置会话群状态请求
+message SetConversationGroupStatusReq {
+  string conversationID = 1;        // 会话ID
+  repeated string ownerUserIDs = 2; // 所有者ID列表
+  GroupStatus groupStatus = 3;      // 目标群会话状态
+}
+
+// 设置会话群状态响应
+message SetConversationGroupStatusResp {}
+
 // ================================ 服务定义 ================================
 
 // 会话管理服务
@@ -382,6 +401,8 @@ service conversation {
   rpc GetConversations(GetConversationsReq) returns (GetConversationsResp);
   // 设置会话
   rpc SetConversation(SetConversationReq) returns (SetConversationResp);
+  // 设置会话群状态(退群/被踢/解散后保留只读历史)
+  rpc SetConversationGroupStatus(SetConversationGroupStatusReq) returns (SetConversationGroupStatusResp);
   // 获取群消息不通知用户列表
   rpc GetRecvMsgNotNotifyUserIDs(GetRecvMsgNotNotifyUserIDsReq) returns (GetRecvMsgNotNotifyUserIDsResp);
   // 创建单聊会话

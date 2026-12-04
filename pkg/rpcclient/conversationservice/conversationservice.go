@@ -19,6 +19,8 @@ type ConversationService interface {
 	GetConversations(ctx context.Context, in *pbconv.GetConversationsReq, opts ...grpc.CallOption) (*pbconv.GetConversationsResp, error)
 	// 设置会话
 	SetConversation(ctx context.Context, in *pbconv.SetConversationReq, opts ...grpc.CallOption) (*pbconv.SetConversationResp, error)
+	// 设置群会话状态（退群/被踢/群解散后保留只读历史）
+	SetConversationGroupStatus(ctx context.Context, in *pbconv.SetConversationGroupStatusReq, opts ...grpc.CallOption) (*pbconv.SetConversationGroupStatusResp, error)
 	// 获取群消息不通知用户列表
 	GetRecvMsgNotNotifyUserIDs(ctx context.Context, in *pbconv.GetRecvMsgNotNotifyUserIDsReq, opts ...grpc.CallOption) (*pbconv.GetRecvMsgNotNotifyUserIDsResp, error)
 	// 创建单聊会话
@@ -94,6 +96,11 @@ func (s *defaultConversationService) GetConversations(ctx context.Context, in *p
 func (s *defaultConversationService) SetConversation(ctx context.Context, in *pbconv.SetConversationReq, opts ...grpc.CallOption) (*pbconv.SetConversationResp, error) {
 	convClient := pbconv.NewConversationClient(s.cli.Conn())
 	return convClient.SetConversation(ctx, in, opts...)
+}
+
+func (s *defaultConversationService) SetConversationGroupStatus(ctx context.Context, in *pbconv.SetConversationGroupStatusReq, opts ...grpc.CallOption) (*pbconv.SetConversationGroupStatusResp, error) {
+	convClient := pbconv.NewConversationClient(s.cli.Conn())
+	return convClient.SetConversationGroupStatus(ctx, in, opts...)
 }
 
 func (s *defaultConversationService) GetRecvMsgNotNotifyUserIDs(ctx context.Context, in *pbconv.GetRecvMsgNotNotifyUserIDsReq, opts ...grpc.CallOption) (*pbconv.GetRecvMsgNotNotifyUserIDsResp, error) {
@@ -226,6 +233,10 @@ func (s *stubConversationService) GetConversations(ctx context.Context, in *pbco
 
 func (s *stubConversationService) SetConversation(ctx context.Context, in *pbconv.SetConversationReq, opts ...grpc.CallOption) (*pbconv.SetConversationResp, error) {
 	return &pbconv.SetConversationResp{}, nil
+}
+
+func (s *stubConversationService) SetConversationGroupStatus(ctx context.Context, in *pbconv.SetConversationGroupStatusReq, opts ...grpc.CallOption) (*pbconv.SetConversationGroupStatusResp, error) {
+	return &pbconv.SetConversationGroupStatusResp{}, nil
 }
 
 func (s *stubConversationService) GetRecvMsgNotNotifyUserIDs(ctx context.Context, in *pbconv.GetRecvMsgNotNotifyUserIDsReq, opts ...grpc.CallOption) (*pbconv.GetRecvMsgNotNotifyUserIDsResp, error) {

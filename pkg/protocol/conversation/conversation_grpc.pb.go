@@ -27,6 +27,7 @@ const (
 	Conversation_GetAllConversations_FullMethodName                     = "/openim.conversation.conversation/GetAllConversations"
 	Conversation_GetConversations_FullMethodName                        = "/openim.conversation.conversation/GetConversations"
 	Conversation_SetConversation_FullMethodName                         = "/openim.conversation.conversation/SetConversation"
+	Conversation_SetConversationGroupStatus_FullMethodName              = "/openim.conversation.conversation/SetConversationGroupStatus"
 	Conversation_GetRecvMsgNotNotifyUserIDs_FullMethodName              = "/openim.conversation.conversation/GetRecvMsgNotNotifyUserIDs"
 	Conversation_CreateSingleChatConversations_FullMethodName           = "/openim.conversation.conversation/CreateSingleChatConversations"
 	Conversation_CreateGroupChatConversations_FullMethodName            = "/openim.conversation.conversation/CreateGroupChatConversations"
@@ -66,6 +67,8 @@ type ConversationClient interface {
 	GetConversations(ctx context.Context, in *GetConversationsReq, opts ...grpc.CallOption) (*GetConversationsResp, error)
 	// 设置会话
 	SetConversation(ctx context.Context, in *SetConversationReq, opts ...grpc.CallOption) (*SetConversationResp, error)
+	// 设置会话群状态(退群/被踢/解散后保留只读历史)
+	SetConversationGroupStatus(ctx context.Context, in *SetConversationGroupStatusReq, opts ...grpc.CallOption) (*SetConversationGroupStatusResp, error)
 	// 获取群消息不通知用户列表
 	GetRecvMsgNotNotifyUserIDs(ctx context.Context, in *GetRecvMsgNotNotifyUserIDsReq, opts ...grpc.CallOption) (*GetRecvMsgNotNotifyUserIDsResp, error)
 	// 创建单聊会话
@@ -162,6 +165,16 @@ func (c *conversationClient) SetConversation(ctx context.Context, in *SetConvers
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(SetConversationResp)
 	err := c.cc.Invoke(ctx, Conversation_SetConversation_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *conversationClient) SetConversationGroupStatus(ctx context.Context, in *SetConversationGroupStatusReq, opts ...grpc.CallOption) (*SetConversationGroupStatusResp, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(SetConversationGroupStatusResp)
+	err := c.cc.Invoke(ctx, Conversation_SetConversationGroupStatus_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -394,6 +407,8 @@ type ConversationServer interface {
 	GetConversations(context.Context, *GetConversationsReq) (*GetConversationsResp, error)
 	// 设置会话
 	SetConversation(context.Context, *SetConversationReq) (*SetConversationResp, error)
+	// 设置会话群状态(退群/被踢/解散后保留只读历史)
+	SetConversationGroupStatus(context.Context, *SetConversationGroupStatusReq) (*SetConversationGroupStatusResp, error)
 	// 获取群消息不通知用户列表
 	GetRecvMsgNotNotifyUserIDs(context.Context, *GetRecvMsgNotNotifyUserIDsReq) (*GetRecvMsgNotNotifyUserIDsResp, error)
 	// 创建单聊会话
@@ -460,6 +475,9 @@ func (UnimplementedConversationServer) GetConversations(context.Context, *GetCon
 }
 func (UnimplementedConversationServer) SetConversation(context.Context, *SetConversationReq) (*SetConversationResp, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method SetConversation not implemented")
+}
+func (UnimplementedConversationServer) SetConversationGroupStatus(context.Context, *SetConversationGroupStatusReq) (*SetConversationGroupStatusResp, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method SetConversationGroupStatus not implemented")
 }
 func (UnimplementedConversationServer) GetRecvMsgNotNotifyUserIDs(context.Context, *GetRecvMsgNotNotifyUserIDsReq) (*GetRecvMsgNotNotifyUserIDsResp, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method GetRecvMsgNotNotifyUserIDs not implemented")
@@ -631,6 +649,24 @@ func _Conversation_SetConversation_Handler(srv interface{}, ctx context.Context,
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(ConversationServer).SetConversation(ctx, req.(*SetConversationReq))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _Conversation_SetConversationGroupStatus_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(SetConversationGroupStatusReq)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ConversationServer).SetConversationGroupStatus(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Conversation_SetConversationGroupStatus_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ConversationServer).SetConversationGroupStatus(ctx, req.(*SetConversationGroupStatusReq))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -1039,6 +1075,10 @@ var Conversation_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "SetConversation",
 			Handler:    _Conversation_SetConversation_Handler,
+		},
+		{
+			MethodName: "SetConversationGroupStatus",
+			Handler:    _Conversation_SetConversationGroupStatus_Handler,
 		},
 		{
 			MethodName: "GetRecvMsgNotNotifyUserIDs",

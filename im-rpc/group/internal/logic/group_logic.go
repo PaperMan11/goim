@@ -10,6 +10,7 @@ import (
 	"github.com/PaperMan11/goim/pkg/mconvert"
 	"github.com/PaperMan11/goim/pkg/msgprocessor"
 	"github.com/PaperMan11/goim/pkg/protocol/constant"
+	pbconv "github.com/PaperMan11/goim/pkg/protocol/conversation"
 	pbgroup "github.com/PaperMan11/goim/pkg/protocol/group"
 	pbmsg "github.com/PaperMan11/goim/pkg/protocol/msg"
 	sdkws "github.com/PaperMan11/goim/pkg/protocol/sdkws"
@@ -555,6 +556,33 @@ func (l *Logic) resetConversationMaxSeq(ctx context.Context, groupID string, use
 	}
 }
 
+// markGroupConversationGone 成员离开群（退群/被踢）或群解散时保留会话作为只读历史。
+// 通过会话服务 SetConversationGroupStatus 写入会话级状态字段（内部写版本日志 Update 并推 1300），
+// 该用户的其他登录端通过会话增量同步即可收敛，宿主直接读取会话的 groupStatus，
+// 不需要解析扩展字段，也不再向 sn_ 收件箱自投递业务通知。
+func (l *Logic) markGroupConversationGone(ctx context.Context, userID, groupID string, status pbconv.GroupStatus) {
+	conversationID := msgprocessor.GetConversationIDBySessionType(constant.ReadGroupChatType, groupID)
+	if conversationID == "" || userID == "" {
+		return
+	}
+	// 会话服务要求本人或管理员，这里以目标用户身份调用（与冻结/解冻同一约定）
+	ctx = mcontext.SetOpUserIDInContext(ctx, userID)
+	_, err := l.svcCtx.ConvService.SetConversationGroupStatus(ctx, &pbconv.SetConversationGroupStatusReq{
+		ConversationID: conversationID,
+		OwnerUserIDs:   []string{userID},
+		GroupStatus:    status,
+	})
+	if err != nil {
+		l.Errorf("set conversation group status failed, userID: %s, conv: %s, status: %d, err: %v",
+			userID, conversationID, int32(status), err)
+	}
+}
+
+// clearGroupConversationGone 重新入群（申请通过/被邀请）时把会话状态复位为正常。
+func (l *Logic) clearGroupConversationGone(ctx context.Context, userID, groupID string) {
+	l.markGroupConversationGone(ctx, userID, groupID, pbconv.GroupStatus_GROUP_STATUS_NORMAL)
+}
+
 func (l *Logic) JoinGroup(ctx context.Context, req *pbgroup.JoinGroupReq) (*pbgroup.JoinGroupResp, error) {
 	groupID := req.GetGroupID()
 	if groupID == "" {
@@ -631,6 +659,8 @@ func (l *Logic) JoinGroup(ctx context.Context, req *pbgroup.JoinGroupReq) (*pbgr
 
 		// 解冻可见消息上界（重新入群场景必须重置，否则被冻结在旧 seq）
 		l.resetConversationMaxSeq(ctx, groupID, []string{memberID})
+		// 清除会话上的退群/解散标记，恢复为正常群会话
+		l.clearGroupConversationGone(ctx, memberID, groupID)
 
 		// version
 		groupVersionLog, err := l.svcCtx.VersionLogModel.IncrVersionLog(ctx, groupID, memberID, model.VersionStateInsert)
@@ -745,6 +775,9 @@ func (l *Logic) QuitGroup(ctx context.Context, req *pbgroup.QuitGroupReq) (*pbgr
 		}
 	}
 
+	// 保留会话作为只读历史：标记"已退群"并推会话变更，其他登录端据此收敛
+	l.markGroupConversationGone(ctx, userID, groupID, pbconv.GroupStatus_GROUP_STATUS_QUIT)
+
 	l.svcCtx.NotificationSender.MemberQuitNotification(ctx, group, member, uint64(groupVersionLog.Version), groupVersionLog.ID.String())
 
 	return &pbgroup.QuitGroupResp{}, nil
@@ -849,6 +882,10 @@ func (l *Logic) InviteUserToGroup(ctx context.Context, req *pbgroup.InviteUserTo
 
 		// 解冻可见消息上界（被邀请者可能曾退群/被踢，MaxSeq 处于冻结状态）
 		l.resetConversationMaxSeq(ctx, groupID, userIDs)
+		// 清除会话上的退群/解散标记，恢复为正常群会话
+		for _, userID := range userIDs {
+			l.clearGroupConversationGone(ctx, userID, groupID)
+		}
 
 		groupVersionLog, err := l.svcCtx.VersionLogModel.IncrVersionLogBatch(ctx, groupID, userIDs, model.VersionStateInsert)
 		if err != nil {
@@ -983,6 +1020,10 @@ func (l *Logic) KickGroupMember(ctx context.Context, req *pbgroup.KickGroupMembe
 			if err := l.svcCtx.VersionLogModel.IncrVersionLogBatchDIDs(ctx, dids, groupID, model.VersionStateUpdate); err != nil {
 				l.Errorf("incr version log for remaining members join group update failed, groupID: %s, err: %v", groupID, err)
 			}
+		}
+		// 保留会话作为只读历史：被踢者会话标记"已退群"并推会话变更
+		for _, userID := range kickedUserIDs {
+			l.markGroupConversationGone(ctx, userID, groupID, pbconv.GroupStatus_GROUP_STATUS_QUIT)
 		}
 		l.svcCtx.NotificationSender.MemberKickedNotification(ctx, group, kickedMembers, uint64(groupVersionLog.Version), groupVersionLog.ID.String())
 	}
@@ -1129,7 +1170,12 @@ func (l *Logic) DismissGroup(ctx context.Context, req *pbgroup.DismissGroupReq) 
 		return nil, err
 	}
 
-	l.svcCtx.NotificationSender.GroupDismissedNotification(ctx, group, groupOwner, memberIDs, req.GetDeleteMember())
+	// 保留会话作为只读历史：全员标记"群已解散"并推会话变更
+	for _, userID := range memberIDs {
+		l.markGroupConversationGone(ctx, userID, groupID, pbconv.GroupStatus_GROUP_STATUS_DISMISSED)
+	}
+
+	l.svcCtx.NotificationSender.GroupDismissedNotification(ctx, group, groupOwner)
 	return &pbgroup.DismissGroupResp{}, nil
 }
 
@@ -1592,6 +1638,11 @@ func (l *Logic) GroupApplicationResponse(ctx context.Context, req *pbgroup.Group
 			l.Errorf("incr member count failed, groupID: %s, err: %v", groupID, err)
 			return nil, err
 		}
+
+		// 解冻可见消息上界（申请人可能曾退群/被踢，MaxSeq 处于冻结状态）
+		l.resetConversationMaxSeq(ctx, groupID, []string{fromUserID})
+		// 清除会话上的退群/解散标记，恢复为正常群会话（与 JoinGroup / InviteUserToGroup 保持一致）
+		l.clearGroupConversationGone(ctx, fromUserID, groupID)
 
 		groupVersionLog, err := l.svcCtx.VersionLogModel.IncrVersionLog(ctx, groupID, fromUserID, model.VersionStateInsert)
 		if err != nil {

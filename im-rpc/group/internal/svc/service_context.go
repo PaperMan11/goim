@@ -9,6 +9,7 @@ import (
 	msgServiceCache "github.com/PaperMan11/goim/pkg/rpccache/msgservice"
 	userServiceCache "github.com/PaperMan11/goim/pkg/rpccache/userservice"
 	"github.com/PaperMan11/goim/pkg/rpcclient"
+	convservice "github.com/PaperMan11/goim/pkg/rpcclient/conversationservice"
 	"github.com/PaperMan11/goim/pkg/rpcclient/msgservice"
 	"github.com/PaperMan11/goim/pkg/rpcclient/userservice"
 	"github.com/PaperMan11/goim/pkg/rpcinterceptors/clientinterceptors"
@@ -42,6 +43,7 @@ type ServiceContext struct {
 	// rpc clients
 	UserService userServiceCache.UserServiceWrapperCache
 	MsgService  msgServiceCache.MsgServiceWrapperCache
+	ConvService convservice.ConversationService
 }
 
 func NewServiceContext(c config.Config) *ServiceContext {
@@ -83,6 +85,7 @@ func (sc *ServiceContext) initRpcClient() {
 	var (
 		userService userservice.UserService
 		msgService  msgservice.MsgService
+		convService convservice.ConversationService
 	)
 	if sc.Config.UserRpc.Stub {
 		userService = userservice.NewStubUserService()
@@ -94,6 +97,13 @@ func (sc *ServiceContext) initRpcClient() {
 	} else {
 		msgService = msgservice.NewMsgService(rpcclient.MustNewClient(sc.Config.MsgRpc.RpcClientConf, clientOpts...))
 	}
+	if sc.Config.ConvRpc.Stub {
+		convService = convservice.NewStubConversationService()
+	} else {
+		convService = convservice.NewConversationService(rpcclient.MustNewClient(sc.Config.ConvRpc.RpcClientConf, clientOpts...))
+	}
+
+	sc.ConvService = convService
 
 	sc.UserService = userServiceCache.NewUserServiceWrapperCache(userService, sc.LocalCache, sc.Config.UserRpc.EnableCache)
 	sc.MsgService = msgServiceCache.NewMsgServiceWrapperCache(msgService, sc.LocalCache, sc.Config.MsgRpc.EnableCache)

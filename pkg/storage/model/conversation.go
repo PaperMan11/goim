@@ -19,6 +19,7 @@ type Conversation struct {
 	AttachedInfo          string    `bson:"attached_info"`            // 附加信息
 	IsPrivateChat         bool      `bson:"is_private_chat"`          // 是否私聊
 	GroupAtType           int32     `bson:"group_at_type"`            // 群@类型（0-普通，1-@我，2-@所有人，3-@我和@所有人）
+	GroupStatus           int32     `bson:"group_status"`             // 群会话状态（0-正常，1-已退群/被踢，2-群已解散）
 	Extra                 string    `bson:"extra"`                    // 扩展字段（JSON格式）
 	BurnDuration          int32     `bson:"burn_duration"`            // 阅后即焚时长（秒）
 	MsgDestructTime       time.Time `bson:"msg_destruct_time"`        // 消息销毁时间

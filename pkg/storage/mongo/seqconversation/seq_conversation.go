@@ -36,10 +36,22 @@ func NewSeqConversationModel(mod *mon.Model, barrier syncx.SingleFlight, rdb gor
 	m := &defaultSeqConversationModel{
 		mod: mod,
 	}
+	_ = m.ensureIndexes(context.Background())
 	if !enableCache || rdb == nil {
 		return m
 	}
 	return NewCachedSeqConversationModel(m, rdb, barrier)
+}
+
+// ensureIndexes 幂等建唯一索引 im_seq_conversations(conversation_id)。
+// 写路径 SetConversationMaxSeq/MinSeq 已经是 UpdateOne upsert，唯一索引是最后一道防线。
+func (s *defaultSeqConversationModel) ensureIndexes(ctx context.Context) error {
+	idx := mongo.IndexModel{
+		Keys:    bson.D{{Key: "conversation_id", Value: 1}},
+		Options: options.Index().SetUnique(true).SetName("uniq_seq_conversation_id"),
+	}
+	_, err := s.mod.Collection.Indexes().CreateOne(ctx, idx)
+	return err
 }
 
 func (s *defaultSeqConversationModel) SetConversationMaxSeq(ctx context.Context, conversationID string, maxSeq int64) error {

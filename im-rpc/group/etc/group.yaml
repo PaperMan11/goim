@@ -50,3 +50,11 @@ MsgRpc:
     Key: msg.rpc
   Stub: false
   EnableCache: false
+
+ConvRpc:
+  Etcd:
+    Hosts:
+      - 127.0.0.1:2379
+    Key: conversation.rpc
+  Stub: false
+  EnableCache: false

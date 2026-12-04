@@ -53,10 +53,25 @@ func NewSeqUserModel(mod *mon.Model, barrier syncx.SingleFlight, rdb goredis.Uni
 	m := &defaultSeqUserModel{
 		mod: mod,
 	}
+	_ = m.ensureIndexes(context.Background())
 	if !enableCache || rdb == nil {
 		return m
 	}
 	return NewCachedSeqUserModel(m, rdb, barrier)
+}
+
+// ensureIndexes 幂等建唯一索引 im_seq_users(user_id, conversation_id)。
+// 写路径 SetUserMaxSeq/MinSeq/ReadSeq 已经是 UpdateOne upsert，唯一索引是最后一道防线。
+func (s *defaultSeqUserModel) ensureIndexes(ctx context.Context) error {
+	idx := mongo.IndexModel{
+		Keys: bson.D{
+			{Key: "user_id", Value: 1},
+			{Key: "conversation_id", Value: 1},
+		},
+		Options: options.Index().SetUnique(true).SetName("uniq_seq_user"),
+	}
+	_, err := s.mod.Collection.Indexes().CreateOne(ctx, idx)
+	return err
 }
 
 func (s *defaultSeqUserModel) SetUserReadSeq(ctx context.Context, userID, conversationID string, readSeq int64) error {

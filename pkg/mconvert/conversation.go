@@ -23,6 +23,7 @@ func ModelToPbConversation(c *model.Conversation) *pbconv.Conversation {
 		AttachedInfo:          c.AttachedInfo,
 		IsPrivateChat:         c.IsPrivateChat,
 		GroupAtType:           int32(c.GroupAtType),
+		GroupStatus:           pbconv.GroupStatus(c.GroupStatus),
 		Ex:                    c.Extra,
 		BurnDuration:          int32(c.BurnDuration),
 		MsgDestructTime:       c.MsgDestructTime.UnixMilli(),

@@ -68,10 +68,48 @@ func NewGroupModel(groupMod, memberMod *mon.Model, barrier syncx.SingleFlight, r
 		groupMod:  groupMod,
 		memberMod: memberMod,
 	}
+	// 幂等索引 + 裸插改 BulkWrite upsert：防止"并发邀请 / 并发申请通过"在 im_group_members 产生重复
+	_ = m.ensureGroupIndexes(context.Background())
 	if !enableCache || rdb == nil {
 		return m
 	}
 	return NewCachedGroupModel(m, rdb, barrier)
+}
+
+// ensureGroupIndexes 幂等创建 group 集合 + member 集合的唯一索引 / 查询索引。
+// 每个索引独立建、互不阻断：某个唯一索引因历史重复数据建失败时，
+// 不能连带跳过后面本该建成功的索引。返回最后一个错误用于日志。
+func (m *defaultGroupModel) ensureGroupIndexes(ctx context.Context) error {
+	type target struct {
+		col *mon.Model
+		idx mongo.IndexModel
+	}
+	targets := []target{
+		{m.memberMod, mongo.IndexModel{
+			Keys:    bson.D{{Key: "group_id", Value: 1}, {Key: "user_id", Value: 1}},
+			Options: options.Index().SetUnique(true).SetName("uniq_group_member"),
+		}},
+		{m.memberMod, mongo.IndexModel{
+			Keys:    bson.D{{Key: "group_id", Value: 1}},
+			Options: options.Index().SetName("idx_group_member_group_id"),
+		}},
+		{m.memberMod, mongo.IndexModel{
+			Keys:    bson.D{{Key: "user_id", Value: 1}},
+			Options: options.Index().SetName("idx_group_member_user_id"),
+		}},
+		// im_groups: group_id 唯一（兜底，ID 生成器理论上不会冲突）
+		{m.groupMod, mongo.IndexModel{
+			Keys:    bson.D{{Key: "group_id", Value: 1}},
+			Options: options.Index().SetUnique(true).SetName("uniq_group_id"),
+		}},
+	}
+	var lastErr error
+	for _, t := range targets {
+		if _, err := t.col.Collection.Indexes().CreateOne(ctx, t.idx); err != nil {
+			lastErr = err
+		}
+	}
+	return lastErr
 }
 
 func (m *defaultGroupModel) InsertGroup(ctx context.Context, group *model.Group) error {
@@ -211,16 +249,36 @@ func (m *defaultGroupModel) CountGroupsByTimeRange(ctx context.Context, start, e
 }
 
 func (m *defaultGroupModel) InsertMember(ctx context.Context, member *model.GroupMember) error {
-	_, err := m.memberMod.Collection.InsertOne(ctx, member)
+	if member == nil || member.GroupID == "" || member.UserID == "" {
+		return errors.New("invalid member: group_id/user_id must not be empty")
+	}
+	filter := bson.M{"group_id": member.GroupID, "user_id": member.UserID}
+	opts := options.UpdateOne().SetUpsert(true)
+	_, err := m.memberMod.Collection.UpdateOne(ctx, filter, bson.M{"$set": member}, opts)
 	return err
 }
 
+// InsertMembers 批量插入群成员，用 BulkWrite + upsert 实现幂等。
+// 并发邀请 / 并发申请通过时 filter 相同只会 update，不再产生重复文档。
 func (m *defaultGroupModel) InsertMembers(ctx context.Context, members []*model.GroupMember) error {
-	var docs []any
-	for _, member := range members {
-		docs = append(docs, member)
+	if len(members) == 0 {
+		return nil
 	}
-	_, err := m.memberMod.Collection.InsertMany(ctx, docs)
+	ops := make([]mongo.WriteModel, 0, len(members))
+	for _, member := range members {
+		if member == nil || member.GroupID == "" || member.UserID == "" {
+			continue
+		}
+		filter := bson.M{"group_id": member.GroupID, "user_id": member.UserID}
+		ops = append(ops, mongo.NewUpdateOneModel().
+			SetFilter(filter).
+			SetUpdate(bson.M{"$set": member}).
+			SetUpsert(true))
+	}
+	if len(ops) == 0 {
+		return nil
+	}
+	_, err := m.memberMod.Collection.BulkWrite(ctx, ops)
 	return err
 }
 

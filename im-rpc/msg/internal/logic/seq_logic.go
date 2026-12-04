@@ -276,7 +276,11 @@ func (l *Logic) SetUserConversationMaxSeq(ctx context.Context, req *pbmsg.SetUse
 		l.Errorf("get seq conversation failed, convID: %s, err: %v", req.ConversationID, err)
 		return nil, err
 	}
-	maxSeq := sequser.EffectiveMaxSeq(req.MaxSeq, conversation.MaxSeq)
+
+	maxSeq := req.MaxSeq
+	if maxSeq > 0 {
+		maxSeq = sequser.EffectiveMaxSeq(req.MaxSeq, conversation.MaxSeq)
+	}
 	for _, userID := range req.OwnerUserID {
 		if err := l.svcCtx.SeqUserModel.SetUserMaxSeq(ctx, userID, req.ConversationID, maxSeq); err != nil {
 			l.Errorf("set user conversation max seq failed, userID: %s, convID: %s, err: %v",

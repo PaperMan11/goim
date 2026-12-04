@@ -49,15 +49,44 @@ func NewRequestModel(friendReqMod, groupReqMod *mon.Model, barrier syncx.SingleF
 		friendReqMod: friendReqMod,
 		groupReqMod:  groupReqMod,
 	}
+	_ = m.ensureRequestIndexes(context.Background())
 	if !enableCache || rdb == nil {
 		return m
 	}
 	return NewCachedRequestModel(m, rdb, barrier)
 }
 
+// ensureRequestIndexes 幂等创建好友请求 / 群请求的唯一索引。
+// 写路径 UpsertFriendRequest/UpsertGroupRequest 已经是 UpdateOne upsert，
+// 唯一索引作为最后一道防线，挡绕过 Model 层的写入。
+func (m *defaultRequestModel) ensureRequestIndexes(ctx context.Context) error {
+	for _, pair := range []struct {
+		col  *mon.Model
+		keys bson.D
+		name string
+	}{
+		{m.friendReqMod, bson.D{{Key: "from_user_id", Value: 1}, {Key: "to_user_id", Value: 1}}, "uniq_friend_request"},
+		{m.groupReqMod, bson.D{{Key: "user_id", Value: 1}, {Key: "group_id", Value: 1}}, "uniq_group_request"},
+	} {
+		idx := mongo.IndexModel{
+			Keys:    pair.keys,
+			Options: options.Index().SetUnique(true).SetName(pair.name),
+		}
+		if _, err := pair.col.Collection.Indexes().CreateOne(ctx, idx); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// InsertFriendRequest 建立好友申请记录。与 UpsertFriendRequest 同语义：
+// 同一 (from_user_id, to_user_id) 重复申请时覆盖为最新一次申请，避免
+// 唯一索引 uniq_friend_request 下抛 E11000，也避免同一对用户出现多条申请。
 func (m *defaultRequestModel) InsertFriendRequest(ctx context.Context, req *model.FriendRequest) error {
-	_, err := m.friendReqMod.Collection.InsertOne(ctx, req)
-	return err
+	if req == nil || req.FromUserID == "" || req.ToUserID == "" {
+		return errors.New("invalid friend request: from_user_id/to_user_id must not be empty")
+	}
+	return m.UpsertFriendRequest(ctx, req)
 }
 
 func (m *defaultRequestModel) UpsertFriendRequest(ctx context.Context, req *model.FriendRequest) error {

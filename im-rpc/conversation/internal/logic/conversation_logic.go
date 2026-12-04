@@ -653,6 +653,13 @@ func (l *Logic) SetConversation(ctx context.Context, req *pbconversation.SetConv
 		isPinnedChanged = true
 	}
 
+	// group_status 由服务端独占维护（退群/被踢/解散时写入），客户端设置会话时
+	// 必须沿用既有值，否则整体 $set 会把只读历史会话重置为正常。
+	groupStatus := int32(0)
+	if !isInsert && exist != nil {
+		groupStatus = exist.GroupStatus
+	}
+
 	conv := &model.Conversation{
 		OwnerUserID:      ownerUserID,
 		ConversationID:   conversationID,
@@ -664,6 +671,7 @@ func (l *Logic) SetConversation(ctx context.Context, req *pbconversation.SetConv
 		AttachedInfo:     pbConv.GetAttachedInfo(),
 		IsPrivateChat:    pbConv.GetIsPrivateChat(),
 		GroupAtType:      pbConv.GetGroupAtType(),
+		GroupStatus:      groupStatus,
 		Extra:            pbConv.GetEx(),
 		BurnDuration:     pbConv.GetBurnDuration(),
 		IsMsgDestruct:    pbConv.GetIsMsgDestruct(),
@@ -703,6 +711,50 @@ func (l *Logic) SetConversation(ctx context.Context, req *pbconversation.SetConv
 	}
 
 	return &pbconversation.SetConversationResp{}, nil
+}
+
+// SetConversationGroupStatus 设置群会话状态（0-正常，1-已退群/被踢，2-群已解散）。
+// 群成员离开群或群解散时由 group 服务调用：会话保留为只读历史，状态写入后
+// 写会话版本日志（Update）并推 1300 会话变更通知，驱动该用户各端增量同步收敛。
+func (l *Logic) SetConversationGroupStatus(ctx context.Context, req *pbconversation.SetConversationGroupStatusReq) (*pbconversation.SetConversationGroupStatusResp, error) {
+	conversationID := req.GetConversationID()
+	ownerUserIDs := req.GetOwnerUserIDs()
+	if conversationID == "" || len(ownerUserIDs) == 0 {
+		return &pbconversation.SetConversationGroupStatusResp{}, nil
+	}
+	status := int32(req.GetGroupStatus())
+	for _, ownerUserID := range ownerUserIDs {
+		if err := l.requireSelfOrAdmin(ownerUserID); err != nil {
+			return nil, err
+		}
+		conv, err := l.svcCtx.ConversationModel.FindConversation(ctx, ownerUserID, conversationID)
+		if err != nil {
+			if isConversationNotFound(err) {
+				// 会话不存在（未参与过该群消息）时无需处理
+				continue
+			}
+			l.Errorf("find conversation failed, owner: %s, conv: %s, err: %v", ownerUserID, conversationID, err)
+			return nil, err
+		}
+		if conv.GroupStatus == status {
+			continue
+		}
+		if err := l.svcCtx.ConversationModel.UpdateConversation(ctx, ownerUserID, conversationID, map[string]any{
+			"group_status": status,
+			"updated_at":   timex.Now(),
+		}); err != nil {
+			l.Errorf("update conversation group status failed, owner: %s, conv: %s, status: %d, err: %v",
+				ownerUserID, conversationID, status, err)
+			return nil, err
+		}
+		if _, err := l.svcCtx.VersionLogModel.IncrVersionLog(ctx, model.ConversationDID(ownerUserID), conversationID, model.VersionStateUpdate); err != nil {
+			l.Errorf("incr version log for group status failed, owner: %s, conv: %s, err: %v", ownerUserID, conversationID, err)
+		}
+		if err := l.svcCtx.NotificationSender.ConversationChangeNotification(ctx, ownerUserID, []string{conversationID}); err != nil {
+			l.Errorf("send conversation change notification failed, owner: %s, conv: %s, err: %v", ownerUserID, conversationID, err)
+		}
+	}
+	return &pbconversation.SetConversationGroupStatusResp{}, nil
 }
 
 // SetConversations 批量为多个用户设置同一会话参数。

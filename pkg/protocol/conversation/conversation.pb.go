@@ -26,26 +26,78 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
+// 群会话状态(会话级)：用于群成员离开群/群解散后保留只读历史
+// 枚举值统一加 GROUP_STATUS_ 前缀，避免 proto3 枚举值在文件作用域内冲突
+type GroupStatus int32
+
+const (
+	GroupStatus_GROUP_STATUS_NORMAL    GroupStatus = 0 // 正常在群
+	GroupStatus_GROUP_STATUS_QUIT      GroupStatus = 1 // 已退出/被踢出群，会话只读
+	GroupStatus_GROUP_STATUS_DISMISSED GroupStatus = 2 // 群已解散，会话只读
+)
+
+// Enum value maps for GroupStatus.
+var (
+	GroupStatus_name = map[int32]string{
+		0: "GROUP_STATUS_NORMAL",
+		1: "GROUP_STATUS_QUIT",
+		2: "GROUP_STATUS_DISMISSED",
+	}
+	GroupStatus_value = map[string]int32{
+		"GROUP_STATUS_NORMAL":    0,
+		"GROUP_STATUS_QUIT":      1,
+		"GROUP_STATUS_DISMISSED": 2,
+	}
+)
+
+func (x GroupStatus) Enum() *GroupStatus {
+	p := new(GroupStatus)
+	*p = x
+	return p
+}
+
+func (x GroupStatus) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (GroupStatus) Descriptor() protoreflect.EnumDescriptor {
+	return file_conversation_conversation_proto_enumTypes[0].Descriptor()
+}
+
+func (GroupStatus) Type() protoreflect.EnumType {
+	return &file_conversation_conversation_proto_enumTypes[0]
+}
+
+func (x GroupStatus) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use GroupStatus.Descriptor instead.
+func (GroupStatus) EnumDescriptor() ([]byte, []int) {
+	return file_conversation_conversation_proto_rawDescGZIP(), []int{0}
+}
+
 // 会话信息
 type Conversation struct {
 	state                 protoimpl.MessageState `protogen:"open.v1"`
-	OwnerUserID           string                 `protobuf:"bytes,1,opt,name=ownerUserID,proto3" json:"ownerUserID,omitempty"`                       // 会话所有者ID
-	ConversationID        string                 `protobuf:"bytes,2,opt,name=conversationID,proto3" json:"conversationID,omitempty"`                 // 会话ID
-	RecvMsgOpt            int32                  `protobuf:"varint,3,opt,name=recvMsgOpt,proto3" json:"recvMsgOpt,omitempty"`                        // 消息接收选项(0-接收, 1-不接收, 2-接收但不通知)
-	ConversationType      int32                  `protobuf:"varint,4,opt,name=conversationType,proto3" json:"conversationType,omitempty"`            // 会话类型(1-单聊, 2-群聊)
-	UserID                string                 `protobuf:"bytes,5,opt,name=userID,proto3" json:"userID,omitempty"`                                 // 对方用户ID(单聊)
-	GroupID               string                 `protobuf:"bytes,6,opt,name=groupID,proto3" json:"groupID,omitempty"`                               // 群组ID(群聊)
-	IsPinned              bool                   `protobuf:"varint,7,opt,name=isPinned,proto3" json:"isPinned,omitempty"`                            // 是否置顶
-	AttachedInfo          string                 `protobuf:"bytes,8,opt,name=attachedInfo,proto3" json:"attachedInfo,omitempty"`                     // 附加信息
-	IsPrivateChat         bool                   `protobuf:"varint,9,opt,name=isPrivateChat,proto3" json:"isPrivateChat,omitempty"`                  // 是否私聊
-	GroupAtType           int32                  `protobuf:"varint,10,opt,name=groupAtType,proto3" json:"groupAtType,omitempty"`                     // 群@类型(0-普通, 1-@我, 2-@所有人, 3-@我和@所有人)
-	Ex                    string                 `protobuf:"bytes,11,opt,name=ex,proto3" json:"ex,omitempty"`                                        // 扩展字段
-	BurnDuration          int32                  `protobuf:"varint,12,opt,name=burnDuration,proto3" json:"burnDuration,omitempty"`                   // 阅后即焚时长(秒)
-	MinSeq                int64                  `protobuf:"varint,13,opt,name=minSeq,proto3" json:"minSeq,omitempty"`                               // 最小消息序列号
-	MaxSeq                int64                  `protobuf:"varint,14,opt,name=maxSeq,proto3" json:"maxSeq,omitempty"`                               // 最大消息序列号
-	MsgDestructTime       int64                  `protobuf:"varint,15,opt,name=msgDestructTime,proto3" json:"msgDestructTime,omitempty"`             // 消息销毁时间戳
-	LatestMsgDestructTime int64                  `protobuf:"varint,16,opt,name=latestMsgDestructTime,proto3" json:"latestMsgDestructTime,omitempty"` // 最新消息销毁时间戳
-	IsMsgDestruct         bool                   `protobuf:"varint,17,opt,name=isMsgDestruct,proto3" json:"isMsgDestruct,omitempty"`                 // 是否开启消息销毁
+	OwnerUserID           string                 `protobuf:"bytes,1,opt,name=ownerUserID,proto3" json:"ownerUserID,omitempty"`                                        // 会话所有者ID
+	ConversationID        string                 `protobuf:"bytes,2,opt,name=conversationID,proto3" json:"conversationID,omitempty"`                                  // 会话ID
+	RecvMsgOpt            int32                  `protobuf:"varint,3,opt,name=recvMsgOpt,proto3" json:"recvMsgOpt,omitempty"`                                         // 消息接收选项(0-接收, 1-不接收, 2-接收但不通知)
+	ConversationType      int32                  `protobuf:"varint,4,opt,name=conversationType,proto3" json:"conversationType,omitempty"`                             // 会话类型(1-单聊, 2-群聊)
+	UserID                string                 `protobuf:"bytes,5,opt,name=userID,proto3" json:"userID,omitempty"`                                                  // 对方用户ID(单聊)
+	GroupID               string                 `protobuf:"bytes,6,opt,name=groupID,proto3" json:"groupID,omitempty"`                                                // 群组ID(群聊)
+	IsPinned              bool                   `protobuf:"varint,7,opt,name=isPinned,proto3" json:"isPinned,omitempty"`                                             // 是否置顶
+	AttachedInfo          string                 `protobuf:"bytes,8,opt,name=attachedInfo,proto3" json:"attachedInfo,omitempty"`                                      // 附加信息
+	IsPrivateChat         bool                   `protobuf:"varint,9,opt,name=isPrivateChat,proto3" json:"isPrivateChat,omitempty"`                                   // 是否私聊
+	GroupAtType           int32                  `protobuf:"varint,10,opt,name=groupAtType,proto3" json:"groupAtType,omitempty"`                                      // 群@类型(0-普通, 1-@我, 2-@所有人, 3-@我和@所有人)
+	Ex                    string                 `protobuf:"bytes,11,opt,name=ex,proto3" json:"ex,omitempty"`                                                         // 扩展字段
+	BurnDuration          int32                  `protobuf:"varint,12,opt,name=burnDuration,proto3" json:"burnDuration,omitempty"`                                    // 阅后即焚时长(秒)
+	MinSeq                int64                  `protobuf:"varint,13,opt,name=minSeq,proto3" json:"minSeq,omitempty"`                                                // 最小消息序列号
+	MaxSeq                int64                  `protobuf:"varint,14,opt,name=maxSeq,proto3" json:"maxSeq,omitempty"`                                                // 最大消息序列号
+	MsgDestructTime       int64                  `protobuf:"varint,15,opt,name=msgDestructTime,proto3" json:"msgDestructTime,omitempty"`                              // 消息销毁时间戳
+	LatestMsgDestructTime int64                  `protobuf:"varint,16,opt,name=latestMsgDestructTime,proto3" json:"latestMsgDestructTime,omitempty"`                  // 最新消息销毁时间戳
+	IsMsgDestruct         bool                   `protobuf:"varint,17,opt,name=isMsgDestruct,proto3" json:"isMsgDestruct,omitempty"`                                  // 是否开启消息销毁
+	GroupStatus           GroupStatus            `protobuf:"varint,18,opt,name=groupStatus,proto3,enum=openim.conversation.GroupStatus" json:"groupStatus,omitempty"` // 群会话状态(退群/解散后保留只读历史)
 	unknownFields         protoimpl.UnknownFields
 	sizeCache             protoimpl.SizeCache
 }
@@ -197,6 +249,13 @@ func (x *Conversation) GetIsMsgDestruct() bool {
 		return x.IsMsgDestruct
 	}
 	return false
+}
+
+func (x *Conversation) GetGroupStatus() GroupStatus {
+	if x != nil {
+		return x.GroupStatus
+	}
+	return GroupStatus_GROUP_STATUS_NORMAL
 }
 
 // 会话请求参数(可选字段)
@@ -3242,11 +3301,109 @@ func (*DeleteConversationsResp) Descriptor() ([]byte, []int) {
 	return file_conversation_conversation_proto_rawDescGZIP(), []int{55}
 }
 
+// 设置会话群状态请求
+type SetConversationGroupStatusReq struct {
+	state          protoimpl.MessageState `protogen:"open.v1"`
+	ConversationID string                 `protobuf:"bytes,1,opt,name=conversationID,proto3" json:"conversationID,omitempty"`                                 // 会话ID
+	OwnerUserIDs   []string               `protobuf:"bytes,2,rep,name=ownerUserIDs,proto3" json:"ownerUserIDs,omitempty"`                                     // 所有者ID列表
+	GroupStatus    GroupStatus            `protobuf:"varint,3,opt,name=groupStatus,proto3,enum=openim.conversation.GroupStatus" json:"groupStatus,omitempty"` // 目标群会话状态
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *SetConversationGroupStatusReq) Reset() {
+	*x = SetConversationGroupStatusReq{}
+	mi := &file_conversation_conversation_proto_msgTypes[56]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SetConversationGroupStatusReq) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SetConversationGroupStatusReq) ProtoMessage() {}
+
+func (x *SetConversationGroupStatusReq) ProtoReflect() protoreflect.Message {
+	mi := &file_conversation_conversation_proto_msgTypes[56]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SetConversationGroupStatusReq.ProtoReflect.Descriptor instead.
+func (*SetConversationGroupStatusReq) Descriptor() ([]byte, []int) {
+	return file_conversation_conversation_proto_rawDescGZIP(), []int{56}
+}
+
+func (x *SetConversationGroupStatusReq) GetConversationID() string {
+	if x != nil {
+		return x.ConversationID
+	}
+	return ""
+}
+
+func (x *SetConversationGroupStatusReq) GetOwnerUserIDs() []string {
+	if x != nil {
+		return x.OwnerUserIDs
+	}
+	return nil
+}
+
+func (x *SetConversationGroupStatusReq) GetGroupStatus() GroupStatus {
+	if x != nil {
+		return x.GroupStatus
+	}
+	return GroupStatus_GROUP_STATUS_NORMAL
+}
+
+// 设置会话群状态响应
+type SetConversationGroupStatusResp struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SetConversationGroupStatusResp) Reset() {
+	*x = SetConversationGroupStatusResp{}
+	mi := &file_conversation_conversation_proto_msgTypes[57]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SetConversationGroupStatusResp) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SetConversationGroupStatusResp) ProtoMessage() {}
+
+func (x *SetConversationGroupStatusResp) ProtoReflect() protoreflect.Message {
+	mi := &file_conversation_conversation_proto_msgTypes[57]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SetConversationGroupStatusResp.ProtoReflect.Descriptor instead.
+func (*SetConversationGroupStatusResp) Descriptor() ([]byte, []int) {
+	return file_conversation_conversation_proto_rawDescGZIP(), []int{57}
+}
+
 var File_conversation_conversation_proto protoreflect.FileDescriptor
 
 const file_conversation_conversation_proto_rawDesc = "" +
 	"\n" +
-	"\x1fconversation/conversation.proto\x12\x13openim.conversation\x1a\x11sdkws/sdkws.proto\x1a\x1bwrapperspb/wrapperspb.proto\"\xc8\x04\n" +
+	"\x1fconversation/conversation.proto\x12\x13openim.conversation\x1a\x11sdkws/sdkws.proto\x1a\x1bwrapperspb/wrapperspb.proto\"\x8c\x05\n" +
 	"\fConversation\x12 \n" +
 	"\vownerUserID\x18\x01 \x01(\tR\vownerUserID\x12&\n" +
 	"\x0econversationID\x18\x02 \x01(\tR\x0econversationID\x12\x1e\n" +
@@ -3267,7 +3424,8 @@ const file_conversation_conversation_proto_rawDesc = "" +
 	"\x06maxSeq\x18\x0e \x01(\x03R\x06maxSeq\x12(\n" +
 	"\x0fmsgDestructTime\x18\x0f \x01(\x03R\x0fmsgDestructTime\x124\n" +
 	"\x15latestMsgDestructTime\x18\x10 \x01(\x03R\x15latestMsgDestructTime\x12$\n" +
-	"\risMsgDestruct\x18\x11 \x01(\bR\risMsgDestruct\"\xc7\x06\n" +
+	"\risMsgDestruct\x18\x11 \x01(\bR\risMsgDestruct\x12B\n" +
+	"\vgroupStatus\x18\x12 \x01(\x0e2 .openim.conversation.GroupStatusR\vgroupStatus\"\xc7\x06\n" +
 	"\x0fConversationReq\x12&\n" +
 	"\x0econversationID\x18\x01 \x01(\tR\x0econversationID\x12*\n" +
 	"\x10conversationType\x18\x02 \x01(\x05R\x10conversationType\x12\x16\n" +
@@ -3463,13 +3621,23 @@ const file_conversation_conversation_proto_rawDesc = "" +
 	"\vownerUserID\x18\x01 \x01(\tR\vownerUserID\x12&\n" +
 	"\x0eneedDeleteTime\x18\x02 \x01(\x03R\x0eneedDeleteTime\x12(\n" +
 	"\x0fconversationIDs\x18\x03 \x03(\tR\x0fconversationIDs\"\x19\n" +
-	"\x17DeleteConversationsResp2\xa0\x1a\n" +
+	"\x17DeleteConversationsResp\"\xaf\x01\n" +
+	"\x1dSetConversationGroupStatusReq\x12&\n" +
+	"\x0econversationID\x18\x01 \x01(\tR\x0econversationID\x12\"\n" +
+	"\fownerUserIDs\x18\x02 \x03(\tR\fownerUserIDs\x12B\n" +
+	"\vgroupStatus\x18\x03 \x01(\x0e2 .openim.conversation.GroupStatusR\vgroupStatus\" \n" +
+	"\x1eSetConversationGroupStatusResp*Y\n" +
+	"\vGroupStatus\x12\x17\n" +
+	"\x13GROUP_STATUS_NORMAL\x10\x00\x12\x15\n" +
+	"\x11GROUP_STATUS_QUIT\x10\x01\x12\x1a\n" +
+	"\x16GROUP_STATUS_DISMISSED\x10\x022\xa8\x1b\n" +
 	"\fconversation\x12d\n" +
 	"\x0fGetConversation\x12'.openim.conversation.GetConversationReq\x1a(.openim.conversation.GetConversationResp\x12\x82\x01\n" +
 	"\x19GetSortedConversationList\x121.openim.conversation.GetSortedConversationListReq\x1a2.openim.conversation.GetSortedConversationListResp\x12p\n" +
 	"\x13GetAllConversations\x12+.openim.conversation.GetAllConversationsReq\x1a,.openim.conversation.GetAllConversationsResp\x12g\n" +
 	"\x10GetConversations\x12(.openim.conversation.GetConversationsReq\x1a).openim.conversation.GetConversationsResp\x12d\n" +
 	"\x0fSetConversation\x12'.openim.conversation.SetConversationReq\x1a(.openim.conversation.SetConversationResp\x12\x85\x01\n" +
+	"\x1aSetConversationGroupStatus\x122.openim.conversation.SetConversationGroupStatusReq\x1a3.openim.conversation.SetConversationGroupStatusResp\x12\x85\x01\n" +
 	"\x1aGetRecvMsgNotNotifyUserIDs\x122.openim.conversation.GetRecvMsgNotNotifyUserIDsReq\x1a3.openim.conversation.GetRecvMsgNotNotifyUserIDsResp\x12\x8e\x01\n" +
 	"\x1dCreateSingleChatConversations\x125.openim.conversation.CreateSingleChatConversationsReq\x1a6.openim.conversation.CreateSingleChatConversationsResp\x12\x8b\x01\n" +
 	"\x1cCreateGroupChatConversations\x124.openim.conversation.CreateGroupChatConversationsReq\x1a5.openim.conversation.CreateGroupChatConversationsResp\x12v\n" +
@@ -3504,166 +3672,174 @@ func file_conversation_conversation_proto_rawDescGZIP() []byte {
 	return file_conversation_conversation_proto_rawDescData
 }
 
-var file_conversation_conversation_proto_msgTypes = make([]protoimpl.MessageInfo, 56)
+var file_conversation_conversation_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
+var file_conversation_conversation_proto_msgTypes = make([]protoimpl.MessageInfo, 58)
 var file_conversation_conversation_proto_goTypes = []any{
-	(*Conversation)(nil),                                // 0: openim.conversation.Conversation
-	(*ConversationReq)(nil),                             // 1: openim.conversation.ConversationReq
-	(*SetConversationReq)(nil),                          // 2: openim.conversation.SetConversationReq
-	(*SetConversationResp)(nil),                         // 3: openim.conversation.SetConversationResp
-	(*GetConversationReq)(nil),                          // 4: openim.conversation.GetConversationReq
-	(*GetConversationResp)(nil),                         // 5: openim.conversation.GetConversationResp
-	(*GetSortedConversationListReq)(nil),                // 6: openim.conversation.GetSortedConversationListReq
-	(*GetSortedConversationListResp)(nil),               // 7: openim.conversation.GetSortedConversationListResp
-	(*ConversationElem)(nil),                            // 8: openim.conversation.ConversationElem
-	(*MsgInfo)(nil),                                     // 9: openim.conversation.MsgInfo
-	(*GetConversationsReq)(nil),                         // 10: openim.conversation.GetConversationsReq
-	(*GetConversationsResp)(nil),                        // 11: openim.conversation.GetConversationsResp
-	(*GetAllConversationsReq)(nil),                      // 12: openim.conversation.GetAllConversationsReq
-	(*GetAllConversationsResp)(nil),                     // 13: openim.conversation.GetAllConversationsResp
-	(*GetRecvMsgNotNotifyUserIDsReq)(nil),               // 14: openim.conversation.GetRecvMsgNotNotifyUserIDsReq
-	(*GetRecvMsgNotNotifyUserIDsResp)(nil),              // 15: openim.conversation.GetRecvMsgNotNotifyUserIDsResp
-	(*CreateSingleChatConversationsReq)(nil),            // 16: openim.conversation.CreateSingleChatConversationsReq
-	(*CreateSingleChatConversationsResp)(nil),           // 17: openim.conversation.CreateSingleChatConversationsResp
-	(*CreateGroupChatConversationsReq)(nil),             // 18: openim.conversation.CreateGroupChatConversationsReq
-	(*CreateGroupChatConversationsResp)(nil),            // 19: openim.conversation.CreateGroupChatConversationsResp
-	(*SetConversationMaxSeqReq)(nil),                    // 20: openim.conversation.SetConversationMaxSeqReq
-	(*SetConversationMaxSeqResp)(nil),                   // 21: openim.conversation.SetConversationMaxSeqResp
-	(*SetConversationMinSeqReq)(nil),                    // 22: openim.conversation.SetConversationMinSeqReq
-	(*SetConversationMinSeqResp)(nil),                   // 23: openim.conversation.SetConversationMinSeqResp
-	(*GetConversationIDsReq)(nil),                       // 24: openim.conversation.GetConversationIDsReq
-	(*GetConversationIDsResp)(nil),                      // 25: openim.conversation.GetConversationIDsResp
-	(*SetConversationsReq)(nil),                         // 26: openim.conversation.SetConversationsReq
-	(*SetConversationsResp)(nil),                        // 27: openim.conversation.SetConversationsResp
-	(*GetUserConversationIDsHashReq)(nil),               // 28: openim.conversation.GetUserConversationIDsHashReq
-	(*GetUserConversationIDsHashResp)(nil),              // 29: openim.conversation.GetUserConversationIDsHashResp
-	(*GetConversationsByConversationIDReq)(nil),         // 30: openim.conversation.GetConversationsByConversationIDReq
-	(*GetConversationsByConversationIDResp)(nil),        // 31: openim.conversation.GetConversationsByConversationIDResp
-	(*GetConversationOfflinePushUserIDsReq)(nil),        // 32: openim.conversation.GetConversationOfflinePushUserIDsReq
-	(*GetConversationOfflinePushUserIDsResp)(nil),       // 33: openim.conversation.GetConversationOfflinePushUserIDsResp
-	(*GetConversationNotReceiveMessageUserIDsReq)(nil),  // 34: openim.conversation.GetConversationNotReceiveMessageUserIDsReq
-	(*GetConversationNotReceiveMessageUserIDsResp)(nil), // 35: openim.conversation.GetConversationNotReceiveMessageUserIDsResp
-	(*UpdateConversationReq)(nil),                       // 36: openim.conversation.UpdateConversationReq
-	(*UpdateConversationResp)(nil),                      // 37: openim.conversation.UpdateConversationResp
-	(*GetFullOwnerConversationIDsReq)(nil),              // 38: openim.conversation.GetFullOwnerConversationIDsReq
-	(*GetFullOwnerConversationIDsResp)(nil),             // 39: openim.conversation.GetFullOwnerConversationIDsResp
-	(*GetIncrementalConversationReq)(nil),               // 40: openim.conversation.GetIncrementalConversationReq
-	(*GetIncrementalConversationResp)(nil),              // 41: openim.conversation.GetIncrementalConversationResp
-	(*GetOwnerConversationReq)(nil),                     // 42: openim.conversation.GetOwnerConversationReq
-	(*GetOwnerConversationResp)(nil),                    // 43: openim.conversation.GetOwnerConversationResp
-	(*GetConversationsNeedClearMsgReq)(nil),             // 44: openim.conversation.GetConversationsNeedClearMsgReq
-	(*GetConversationsNeedClearMsgResp)(nil),            // 45: openim.conversation.GetConversationsNeedClearMsgResp
-	(*GetNotNotifyConversationIDsReq)(nil),              // 46: openim.conversation.GetNotNotifyConversationIDsReq
-	(*GetNotNotifyConversationIDsResp)(nil),             // 47: openim.conversation.GetNotNotifyConversationIDsResp
-	(*GetPinnedConversationIDsReq)(nil),                 // 48: openim.conversation.GetPinnedConversationIDsReq
-	(*GetPinnedConversationIDsResp)(nil),                // 49: openim.conversation.GetPinnedConversationIDsResp
-	(*ClearUserConversationMsgReq)(nil),                 // 50: openim.conversation.ClearUserConversationMsgReq
-	(*ClearUserConversationMsgResp)(nil),                // 51: openim.conversation.ClearUserConversationMsgResp
-	(*UpdateConversationsByUserReq)(nil),                // 52: openim.conversation.UpdateConversationsByUserReq
-	(*UpdateConversationsByUserResp)(nil),               // 53: openim.conversation.UpdateConversationsByUserResp
-	(*DeleteConversationsReq)(nil),                      // 54: openim.conversation.DeleteConversationsReq
-	(*DeleteConversationsResp)(nil),                     // 55: openim.conversation.DeleteConversationsResp
-	(*wrapperspb.Int32Value)(nil),                       // 56: openim.wrapperspb.Int32Value
-	(*wrapperspb.BoolValue)(nil),                        // 57: openim.wrapperspb.BoolValue
-	(*wrapperspb.StringValue)(nil),                      // 58: openim.wrapperspb.StringValue
-	(*wrapperspb.Int64Value)(nil),                       // 59: openim.wrapperspb.Int64Value
-	(*sdkws.RequestPagination)(nil),                     // 60: openim.sdkws.RequestPagination
+	(GroupStatus)(0),                                    // 0: openim.conversation.GroupStatus
+	(*Conversation)(nil),                                // 1: openim.conversation.Conversation
+	(*ConversationReq)(nil),                             // 2: openim.conversation.ConversationReq
+	(*SetConversationReq)(nil),                          // 3: openim.conversation.SetConversationReq
+	(*SetConversationResp)(nil),                         // 4: openim.conversation.SetConversationResp
+	(*GetConversationReq)(nil),                          // 5: openim.conversation.GetConversationReq
+	(*GetConversationResp)(nil),                         // 6: openim.conversation.GetConversationResp
+	(*GetSortedConversationListReq)(nil),                // 7: openim.conversation.GetSortedConversationListReq
+	(*GetSortedConversationListResp)(nil),               // 8: openim.conversation.GetSortedConversationListResp
+	(*ConversationElem)(nil),                            // 9: openim.conversation.ConversationElem
+	(*MsgInfo)(nil),                                     // 10: openim.conversation.MsgInfo
+	(*GetConversationsReq)(nil),                         // 11: openim.conversation.GetConversationsReq
+	(*GetConversationsResp)(nil),                        // 12: openim.conversation.GetConversationsResp
+	(*GetAllConversationsReq)(nil),                      // 13: openim.conversation.GetAllConversationsReq
+	(*GetAllConversationsResp)(nil),                     // 14: openim.conversation.GetAllConversationsResp
+	(*GetRecvMsgNotNotifyUserIDsReq)(nil),               // 15: openim.conversation.GetRecvMsgNotNotifyUserIDsReq
+	(*GetRecvMsgNotNotifyUserIDsResp)(nil),              // 16: openim.conversation.GetRecvMsgNotNotifyUserIDsResp
+	(*CreateSingleChatConversationsReq)(nil),            // 17: openim.conversation.CreateSingleChatConversationsReq
+	(*CreateSingleChatConversationsResp)(nil),           // 18: openim.conversation.CreateSingleChatConversationsResp
+	(*CreateGroupChatConversationsReq)(nil),             // 19: openim.conversation.CreateGroupChatConversationsReq
+	(*CreateGroupChatConversationsResp)(nil),            // 20: openim.conversation.CreateGroupChatConversationsResp
+	(*SetConversationMaxSeqReq)(nil),                    // 21: openim.conversation.SetConversationMaxSeqReq
+	(*SetConversationMaxSeqResp)(nil),                   // 22: openim.conversation.SetConversationMaxSeqResp
+	(*SetConversationMinSeqReq)(nil),                    // 23: openim.conversation.SetConversationMinSeqReq
+	(*SetConversationMinSeqResp)(nil),                   // 24: openim.conversation.SetConversationMinSeqResp
+	(*GetConversationIDsReq)(nil),                       // 25: openim.conversation.GetConversationIDsReq
+	(*GetConversationIDsResp)(nil),                      // 26: openim.conversation.GetConversationIDsResp
+	(*SetConversationsReq)(nil),                         // 27: openim.conversation.SetConversationsReq
+	(*SetConversationsResp)(nil),                        // 28: openim.conversation.SetConversationsResp
+	(*GetUserConversationIDsHashReq)(nil),               // 29: openim.conversation.GetUserConversationIDsHashReq
+	(*GetUserConversationIDsHashResp)(nil),              // 30: openim.conversation.GetUserConversationIDsHashResp
+	(*GetConversationsByConversationIDReq)(nil),         // 31: openim.conversation.GetConversationsByConversationIDReq
+	(*GetConversationsByConversationIDResp)(nil),        // 32: openim.conversation.GetConversationsByConversationIDResp
+	(*GetConversationOfflinePushUserIDsReq)(nil),        // 33: openim.conversation.GetConversationOfflinePushUserIDsReq
+	(*GetConversationOfflinePushUserIDsResp)(nil),       // 34: openim.conversation.GetConversationOfflinePushUserIDsResp
+	(*GetConversationNotReceiveMessageUserIDsReq)(nil),  // 35: openim.conversation.GetConversationNotReceiveMessageUserIDsReq
+	(*GetConversationNotReceiveMessageUserIDsResp)(nil), // 36: openim.conversation.GetConversationNotReceiveMessageUserIDsResp
+	(*UpdateConversationReq)(nil),                       // 37: openim.conversation.UpdateConversationReq
+	(*UpdateConversationResp)(nil),                      // 38: openim.conversation.UpdateConversationResp
+	(*GetFullOwnerConversationIDsReq)(nil),              // 39: openim.conversation.GetFullOwnerConversationIDsReq
+	(*GetFullOwnerConversationIDsResp)(nil),             // 40: openim.conversation.GetFullOwnerConversationIDsResp
+	(*GetIncrementalConversationReq)(nil),               // 41: openim.conversation.GetIncrementalConversationReq
+	(*GetIncrementalConversationResp)(nil),              // 42: openim.conversation.GetIncrementalConversationResp
+	(*GetOwnerConversationReq)(nil),                     // 43: openim.conversation.GetOwnerConversationReq
+	(*GetOwnerConversationResp)(nil),                    // 44: openim.conversation.GetOwnerConversationResp
+	(*GetConversationsNeedClearMsgReq)(nil),             // 45: openim.conversation.GetConversationsNeedClearMsgReq
+	(*GetConversationsNeedClearMsgResp)(nil),            // 46: openim.conversation.GetConversationsNeedClearMsgResp
+	(*GetNotNotifyConversationIDsReq)(nil),              // 47: openim.conversation.GetNotNotifyConversationIDsReq
+	(*GetNotNotifyConversationIDsResp)(nil),             // 48: openim.conversation.GetNotNotifyConversationIDsResp
+	(*GetPinnedConversationIDsReq)(nil),                 // 49: openim.conversation.GetPinnedConversationIDsReq
+	(*GetPinnedConversationIDsResp)(nil),                // 50: openim.conversation.GetPinnedConversationIDsResp
+	(*ClearUserConversationMsgReq)(nil),                 // 51: openim.conversation.ClearUserConversationMsgReq
+	(*ClearUserConversationMsgResp)(nil),                // 52: openim.conversation.ClearUserConversationMsgResp
+	(*UpdateConversationsByUserReq)(nil),                // 53: openim.conversation.UpdateConversationsByUserReq
+	(*UpdateConversationsByUserResp)(nil),               // 54: openim.conversation.UpdateConversationsByUserResp
+	(*DeleteConversationsReq)(nil),                      // 55: openim.conversation.DeleteConversationsReq
+	(*DeleteConversationsResp)(nil),                     // 56: openim.conversation.DeleteConversationsResp
+	(*SetConversationGroupStatusReq)(nil),               // 57: openim.conversation.SetConversationGroupStatusReq
+	(*SetConversationGroupStatusResp)(nil),              // 58: openim.conversation.SetConversationGroupStatusResp
+	(*wrapperspb.Int32Value)(nil),                       // 59: openim.wrapperspb.Int32Value
+	(*wrapperspb.BoolValue)(nil),                        // 60: openim.wrapperspb.BoolValue
+	(*wrapperspb.StringValue)(nil),                      // 61: openim.wrapperspb.StringValue
+	(*wrapperspb.Int64Value)(nil),                       // 62: openim.wrapperspb.Int64Value
+	(*sdkws.RequestPagination)(nil),                     // 63: openim.sdkws.RequestPagination
 }
 var file_conversation_conversation_proto_depIdxs = []int32{
-	56, // 0: openim.conversation.ConversationReq.recvMsgOpt:type_name -> openim.wrapperspb.Int32Value
-	57, // 1: openim.conversation.ConversationReq.isPinned:type_name -> openim.wrapperspb.BoolValue
-	58, // 2: openim.conversation.ConversationReq.attachedInfo:type_name -> openim.wrapperspb.StringValue
-	57, // 3: openim.conversation.ConversationReq.isPrivateChat:type_name -> openim.wrapperspb.BoolValue
-	58, // 4: openim.conversation.ConversationReq.ex:type_name -> openim.wrapperspb.StringValue
-	56, // 5: openim.conversation.ConversationReq.burnDuration:type_name -> openim.wrapperspb.Int32Value
-	59, // 6: openim.conversation.ConversationReq.minSeq:type_name -> openim.wrapperspb.Int64Value
-	59, // 7: openim.conversation.ConversationReq.maxSeq:type_name -> openim.wrapperspb.Int64Value
-	56, // 8: openim.conversation.ConversationReq.groupAtType:type_name -> openim.wrapperspb.Int32Value
-	59, // 9: openim.conversation.ConversationReq.msgDestructTime:type_name -> openim.wrapperspb.Int64Value
-	57, // 10: openim.conversation.ConversationReq.isMsgDestruct:type_name -> openim.wrapperspb.BoolValue
-	0,  // 11: openim.conversation.SetConversationReq.conversation:type_name -> openim.conversation.Conversation
-	0,  // 12: openim.conversation.GetConversationResp.conversation:type_name -> openim.conversation.Conversation
-	60, // 13: openim.conversation.GetSortedConversationListReq.pagination:type_name -> openim.sdkws.RequestPagination
-	8,  // 14: openim.conversation.GetSortedConversationListResp.conversationElems:type_name -> openim.conversation.ConversationElem
-	9,  // 15: openim.conversation.ConversationElem.msgInfo:type_name -> openim.conversation.MsgInfo
-	0,  // 16: openim.conversation.GetConversationsResp.conversations:type_name -> openim.conversation.Conversation
-	0,  // 17: openim.conversation.GetAllConversationsResp.conversations:type_name -> openim.conversation.Conversation
-	1,  // 18: openim.conversation.SetConversationsReq.conversation:type_name -> openim.conversation.ConversationReq
-	0,  // 19: openim.conversation.GetConversationsByConversationIDResp.conversations:type_name -> openim.conversation.Conversation
-	56, // 20: openim.conversation.UpdateConversationReq.recvMsgOpt:type_name -> openim.wrapperspb.Int32Value
-	57, // 21: openim.conversation.UpdateConversationReq.isPinned:type_name -> openim.wrapperspb.BoolValue
-	58, // 22: openim.conversation.UpdateConversationReq.attachedInfo:type_name -> openim.wrapperspb.StringValue
-	57, // 23: openim.conversation.UpdateConversationReq.isPrivateChat:type_name -> openim.wrapperspb.BoolValue
-	58, // 24: openim.conversation.UpdateConversationReq.ex:type_name -> openim.wrapperspb.StringValue
-	56, // 25: openim.conversation.UpdateConversationReq.burnDuration:type_name -> openim.wrapperspb.Int32Value
-	59, // 26: openim.conversation.UpdateConversationReq.minSeq:type_name -> openim.wrapperspb.Int64Value
-	59, // 27: openim.conversation.UpdateConversationReq.maxSeq:type_name -> openim.wrapperspb.Int64Value
-	56, // 28: openim.conversation.UpdateConversationReq.groupAtType:type_name -> openim.wrapperspb.Int32Value
-	59, // 29: openim.conversation.UpdateConversationReq.msgDestructTime:type_name -> openim.wrapperspb.Int64Value
-	57, // 30: openim.conversation.UpdateConversationReq.isMsgDestruct:type_name -> openim.wrapperspb.BoolValue
-	59, // 31: openim.conversation.UpdateConversationReq.latestMsgDestructTime:type_name -> openim.wrapperspb.Int64Value
-	0,  // 32: openim.conversation.GetIncrementalConversationResp.insert:type_name -> openim.conversation.Conversation
-	0,  // 33: openim.conversation.GetIncrementalConversationResp.update:type_name -> openim.conversation.Conversation
-	60, // 34: openim.conversation.GetOwnerConversationReq.pagination:type_name -> openim.sdkws.RequestPagination
-	0,  // 35: openim.conversation.GetOwnerConversationResp.conversations:type_name -> openim.conversation.Conversation
-	0,  // 36: openim.conversation.GetConversationsNeedClearMsgResp.conversations:type_name -> openim.conversation.Conversation
-	58, // 37: openim.conversation.UpdateConversationsByUserReq.ex:type_name -> openim.wrapperspb.StringValue
-	4,  // 38: openim.conversation.conversation.GetConversation:input_type -> openim.conversation.GetConversationReq
-	6,  // 39: openim.conversation.conversation.GetSortedConversationList:input_type -> openim.conversation.GetSortedConversationListReq
-	12, // 40: openim.conversation.conversation.GetAllConversations:input_type -> openim.conversation.GetAllConversationsReq
-	10, // 41: openim.conversation.conversation.GetConversations:input_type -> openim.conversation.GetConversationsReq
-	2,  // 42: openim.conversation.conversation.SetConversation:input_type -> openim.conversation.SetConversationReq
-	14, // 43: openim.conversation.conversation.GetRecvMsgNotNotifyUserIDs:input_type -> openim.conversation.GetRecvMsgNotNotifyUserIDsReq
-	16, // 44: openim.conversation.conversation.CreateSingleChatConversations:input_type -> openim.conversation.CreateSingleChatConversationsReq
-	18, // 45: openim.conversation.conversation.CreateGroupChatConversations:input_type -> openim.conversation.CreateGroupChatConversationsReq
-	20, // 46: openim.conversation.conversation.SetConversationMaxSeq:input_type -> openim.conversation.SetConversationMaxSeqReq
-	22, // 47: openim.conversation.conversation.SetConversationMinSeq:input_type -> openim.conversation.SetConversationMinSeqReq
-	24, // 48: openim.conversation.conversation.GetConversationIDs:input_type -> openim.conversation.GetConversationIDsReq
-	26, // 49: openim.conversation.conversation.SetConversations:input_type -> openim.conversation.SetConversationsReq
-	28, // 50: openim.conversation.conversation.GetUserConversationIDsHash:input_type -> openim.conversation.GetUserConversationIDsHashReq
-	30, // 51: openim.conversation.conversation.GetConversationsByConversationID:input_type -> openim.conversation.GetConversationsByConversationIDReq
-	32, // 52: openim.conversation.conversation.GetConversationOfflinePushUserIDs:input_type -> openim.conversation.GetConversationOfflinePushUserIDsReq
-	34, // 53: openim.conversation.conversation.GetConversationNotReceiveMessageUserIDs:input_type -> openim.conversation.GetConversationNotReceiveMessageUserIDsReq
-	36, // 54: openim.conversation.conversation.UpdateConversation:input_type -> openim.conversation.UpdateConversationReq
-	38, // 55: openim.conversation.conversation.GetFullOwnerConversationIDs:input_type -> openim.conversation.GetFullOwnerConversationIDsReq
-	40, // 56: openim.conversation.conversation.GetIncrementalConversation:input_type -> openim.conversation.GetIncrementalConversationReq
-	42, // 57: openim.conversation.conversation.GetOwnerConversation:input_type -> openim.conversation.GetOwnerConversationReq
-	44, // 58: openim.conversation.conversation.GetConversationsNeedClearMsg:input_type -> openim.conversation.GetConversationsNeedClearMsgReq
-	46, // 59: openim.conversation.conversation.GetNotNotifyConversationIDs:input_type -> openim.conversation.GetNotNotifyConversationIDsReq
-	48, // 60: openim.conversation.conversation.GetPinnedConversationIDs:input_type -> openim.conversation.GetPinnedConversationIDsReq
-	50, // 61: openim.conversation.conversation.ClearUserConversationMsg:input_type -> openim.conversation.ClearUserConversationMsgReq
-	52, // 62: openim.conversation.conversation.UpdateConversationsByUser:input_type -> openim.conversation.UpdateConversationsByUserReq
-	54, // 63: openim.conversation.conversation.DeleteConversations:input_type -> openim.conversation.DeleteConversationsReq
-	5,  // 64: openim.conversation.conversation.GetConversation:output_type -> openim.conversation.GetConversationResp
-	7,  // 65: openim.conversation.conversation.GetSortedConversationList:output_type -> openim.conversation.GetSortedConversationListResp
-	13, // 66: openim.conversation.conversation.GetAllConversations:output_type -> openim.conversation.GetAllConversationsResp
-	11, // 67: openim.conversation.conversation.GetConversations:output_type -> openim.conversation.GetConversationsResp
-	3,  // 68: openim.conversation.conversation.SetConversation:output_type -> openim.conversation.SetConversationResp
-	15, // 69: openim.conversation.conversation.GetRecvMsgNotNotifyUserIDs:output_type -> openim.conversation.GetRecvMsgNotNotifyUserIDsResp
-	17, // 70: openim.conversation.conversation.CreateSingleChatConversations:output_type -> openim.conversation.CreateSingleChatConversationsResp
-	19, // 71: openim.conversation.conversation.CreateGroupChatConversations:output_type -> openim.conversation.CreateGroupChatConversationsResp
-	21, // 72: openim.conversation.conversation.SetConversationMaxSeq:output_type -> openim.conversation.SetConversationMaxSeqResp
-	23, // 73: openim.conversation.conversation.SetConversationMinSeq:output_type -> openim.conversation.SetConversationMinSeqResp
-	25, // 74: openim.conversation.conversation.GetConversationIDs:output_type -> openim.conversation.GetConversationIDsResp
-	27, // 75: openim.conversation.conversation.SetConversations:output_type -> openim.conversation.SetConversationsResp
-	29, // 76: openim.conversation.conversation.GetUserConversationIDsHash:output_type -> openim.conversation.GetUserConversationIDsHashResp
-	31, // 77: openim.conversation.conversation.GetConversationsByConversationID:output_type -> openim.conversation.GetConversationsByConversationIDResp
-	33, // 78: openim.conversation.conversation.GetConversationOfflinePushUserIDs:output_type -> openim.conversation.GetConversationOfflinePushUserIDsResp
-	35, // 79: openim.conversation.conversation.GetConversationNotReceiveMessageUserIDs:output_type -> openim.conversation.GetConversationNotReceiveMessageUserIDsResp
-	37, // 80: openim.conversation.conversation.UpdateConversation:output_type -> openim.conversation.UpdateConversationResp
-	39, // 81: openim.conversation.conversation.GetFullOwnerConversationIDs:output_type -> openim.conversation.GetFullOwnerConversationIDsResp
-	41, // 82: openim.conversation.conversation.GetIncrementalConversation:output_type -> openim.conversation.GetIncrementalConversationResp
-	43, // 83: openim.conversation.conversation.GetOwnerConversation:output_type -> openim.conversation.GetOwnerConversationResp
-	45, // 84: openim.conversation.conversation.GetConversationsNeedClearMsg:output_type -> openim.conversation.GetConversationsNeedClearMsgResp
-	47, // 85: openim.conversation.conversation.GetNotNotifyConversationIDs:output_type -> openim.conversation.GetNotNotifyConversationIDsResp
-	49, // 86: openim.conversation.conversation.GetPinnedConversationIDs:output_type -> openim.conversation.GetPinnedConversationIDsResp
-	51, // 87: openim.conversation.conversation.ClearUserConversationMsg:output_type -> openim.conversation.ClearUserConversationMsgResp
-	53, // 88: openim.conversation.conversation.UpdateConversationsByUser:output_type -> openim.conversation.UpdateConversationsByUserResp
-	55, // 89: openim.conversation.conversation.DeleteConversations:output_type -> openim.conversation.DeleteConversationsResp
-	64, // [64:90] is the sub-list for method output_type
-	38, // [38:64] is the sub-list for method input_type
-	38, // [38:38] is the sub-list for extension type_name
-	38, // [38:38] is the sub-list for extension extendee
-	0,  // [0:38] is the sub-list for field type_name
+	0,  // 0: openim.conversation.Conversation.groupStatus:type_name -> openim.conversation.GroupStatus
+	59, // 1: openim.conversation.ConversationReq.recvMsgOpt:type_name -> openim.wrapperspb.Int32Value
+	60, // 2: openim.conversation.ConversationReq.isPinned:type_name -> openim.wrapperspb.BoolValue
+	61, // 3: openim.conversation.ConversationReq.attachedInfo:type_name -> openim.wrapperspb.StringValue
+	60, // 4: openim.conversation.ConversationReq.isPrivateChat:type_name -> openim.wrapperspb.BoolValue
+	61, // 5: openim.conversation.ConversationReq.ex:type_name -> openim.wrapperspb.StringValue
+	59, // 6: openim.conversation.ConversationReq.burnDuration:type_name -> openim.wrapperspb.Int32Value
+	62, // 7: openim.conversation.ConversationReq.minSeq:type_name -> openim.wrapperspb.Int64Value
+	62, // 8: openim.conversation.ConversationReq.maxSeq:type_name -> openim.wrapperspb.Int64Value
+	59, // 9: openim.conversation.ConversationReq.groupAtType:type_name -> openim.wrapperspb.Int32Value
+	62, // 10: openim.conversation.ConversationReq.msgDestructTime:type_name -> openim.wrapperspb.Int64Value
+	60, // 11: openim.conversation.ConversationReq.isMsgDestruct:type_name -> openim.wrapperspb.BoolValue
+	1,  // 12: openim.conversation.SetConversationReq.conversation:type_name -> openim.conversation.Conversation
+	1,  // 13: openim.conversation.GetConversationResp.conversation:type_name -> openim.conversation.Conversation
+	63, // 14: openim.conversation.GetSortedConversationListReq.pagination:type_name -> openim.sdkws.RequestPagination
+	9,  // 15: openim.conversation.GetSortedConversationListResp.conversationElems:type_name -> openim.conversation.ConversationElem
+	10, // 16: openim.conversation.ConversationElem.msgInfo:type_name -> openim.conversation.MsgInfo
+	1,  // 17: openim.conversation.GetConversationsResp.conversations:type_name -> openim.conversation.Conversation
+	1,  // 18: openim.conversation.GetAllConversationsResp.conversations:type_name -> openim.conversation.Conversation
+	2,  // 19: openim.conversation.SetConversationsReq.conversation:type_name -> openim.conversation.ConversationReq
+	1,  // 20: openim.conversation.GetConversationsByConversationIDResp.conversations:type_name -> openim.conversation.Conversation
+	59, // 21: openim.conversation.UpdateConversationReq.recvMsgOpt:type_name -> openim.wrapperspb.Int32Value
+	60, // 22: openim.conversation.UpdateConversationReq.isPinned:type_name -> openim.wrapperspb.BoolValue
+	61, // 23: openim.conversation.UpdateConversationReq.attachedInfo:type_name -> openim.wrapperspb.StringValue
+	60, // 24: openim.conversation.UpdateConversationReq.isPrivateChat:type_name -> openim.wrapperspb.BoolValue
+	61, // 25: openim.conversation.UpdateConversationReq.ex:type_name -> openim.wrapperspb.StringValue
+	59, // 26: openim.conversation.UpdateConversationReq.burnDuration:type_name -> openim.wrapperspb.Int32Value
+	62, // 27: openim.conversation.UpdateConversationReq.minSeq:type_name -> openim.wrapperspb.Int64Value
+	62, // 28: openim.conversation.UpdateConversationReq.maxSeq:type_name -> openim.wrapperspb.Int64Value
+	59, // 29: openim.conversation.UpdateConversationReq.groupAtType:type_name -> openim.wrapperspb.Int32Value
+	62, // 30: openim.conversation.UpdateConversationReq.msgDestructTime:type_name -> openim.wrapperspb.Int64Value
+	60, // 31: openim.conversation.UpdateConversationReq.isMsgDestruct:type_name -> openim.wrapperspb.BoolValue
+	62, // 32: openim.conversation.UpdateConversationReq.latestMsgDestructTime:type_name -> openim.wrapperspb.Int64Value
+	1,  // 33: openim.conversation.GetIncrementalConversationResp.insert:type_name -> openim.conversation.Conversation
+	1,  // 34: openim.conversation.GetIncrementalConversationResp.update:type_name -> openim.conversation.Conversation
+	63, // 35: openim.conversation.GetOwnerConversationReq.pagination:type_name -> openim.sdkws.RequestPagination
+	1,  // 36: openim.conversation.GetOwnerConversationResp.conversations:type_name -> openim.conversation.Conversation
+	1,  // 37: openim.conversation.GetConversationsNeedClearMsgResp.conversations:type_name -> openim.conversation.Conversation
+	61, // 38: openim.conversation.UpdateConversationsByUserReq.ex:type_name -> openim.wrapperspb.StringValue
+	0,  // 39: openim.conversation.SetConversationGroupStatusReq.groupStatus:type_name -> openim.conversation.GroupStatus
+	5,  // 40: openim.conversation.conversation.GetConversation:input_type -> openim.conversation.GetConversationReq
+	7,  // 41: openim.conversation.conversation.GetSortedConversationList:input_type -> openim.conversation.GetSortedConversationListReq
+	13, // 42: openim.conversation.conversation.GetAllConversations:input_type -> openim.conversation.GetAllConversationsReq
+	11, // 43: openim.conversation.conversation.GetConversations:input_type -> openim.conversation.GetConversationsReq
+	3,  // 44: openim.conversation.conversation.SetConversation:input_type -> openim.conversation.SetConversationReq
+	57, // 45: openim.conversation.conversation.SetConversationGroupStatus:input_type -> openim.conversation.SetConversationGroupStatusReq
+	15, // 46: openim.conversation.conversation.GetRecvMsgNotNotifyUserIDs:input_type -> openim.conversation.GetRecvMsgNotNotifyUserIDsReq
+	17, // 47: openim.conversation.conversation.CreateSingleChatConversations:input_type -> openim.conversation.CreateSingleChatConversationsReq
+	19, // 48: openim.conversation.conversation.CreateGroupChatConversations:input_type -> openim.conversation.CreateGroupChatConversationsReq
+	21, // 49: openim.conversation.conversation.SetConversationMaxSeq:input_type -> openim.conversation.SetConversationMaxSeqReq
+	23, // 50: openim.conversation.conversation.SetConversationMinSeq:input_type -> openim.conversation.SetConversationMinSeqReq
+	25, // 51: openim.conversation.conversation.GetConversationIDs:input_type -> openim.conversation.GetConversationIDsReq
+	27, // 52: openim.conversation.conversation.SetConversations:input_type -> openim.conversation.SetConversationsReq
+	29, // 53: openim.conversation.conversation.GetUserConversationIDsHash:input_type -> openim.conversation.GetUserConversationIDsHashReq
+	31, // 54: openim.conversation.conversation.GetConversationsByConversationID:input_type -> openim.conversation.GetConversationsByConversationIDReq
+	33, // 55: openim.conversation.conversation.GetConversationOfflinePushUserIDs:input_type -> openim.conversation.GetConversationOfflinePushUserIDsReq
+	35, // 56: openim.conversation.conversation.GetConversationNotReceiveMessageUserIDs:input_type -> openim.conversation.GetConversationNotReceiveMessageUserIDsReq
+	37, // 57: openim.conversation.conversation.UpdateConversation:input_type -> openim.conversation.UpdateConversationReq
+	39, // 58: openim.conversation.conversation.GetFullOwnerConversationIDs:input_type -> openim.conversation.GetFullOwnerConversationIDsReq
+	41, // 59: openim.conversation.conversation.GetIncrementalConversation:input_type -> openim.conversation.GetIncrementalConversationReq
+	43, // 60: openim.conversation.conversation.GetOwnerConversation:input_type -> openim.conversation.GetOwnerConversationReq
+	45, // 61: openim.conversation.conversation.GetConversationsNeedClearMsg:input_type -> openim.conversation.GetConversationsNeedClearMsgReq
+	47, // 62: openim.conversation.conversation.GetNotNotifyConversationIDs:input_type -> openim.conversation.GetNotNotifyConversationIDsReq
+	49, // 63: openim.conversation.conversation.GetPinnedConversationIDs:input_type -> openim.conversation.GetPinnedConversationIDsReq
+	51, // 64: openim.conversation.conversation.ClearUserConversationMsg:input_type -> openim.conversation.ClearUserConversationMsgReq
+	53, // 65: openim.conversation.conversation.UpdateConversationsByUser:input_type -> openim.conversation.UpdateConversationsByUserReq
+	55, // 66: openim.conversation.conversation.DeleteConversations:input_type -> openim.conversation.DeleteConversationsReq
+	6,  // 67: openim.conversation.conversation.GetConversation:output_type -> openim.conversation.GetConversationResp
+	8,  // 68: openim.conversation.conversation.GetSortedConversationList:output_type -> openim.conversation.GetSortedConversationListResp
+	14, // 69: openim.conversation.conversation.GetAllConversations:output_type -> openim.conversation.GetAllConversationsResp
+	12, // 70: openim.conversation.conversation.GetConversations:output_type -> openim.conversation.GetConversationsResp
+	4,  // 71: openim.conversation.conversation.SetConversation:output_type -> openim.conversation.SetConversationResp
+	58, // 72: openim.conversation.conversation.SetConversationGroupStatus:output_type -> openim.conversation.SetConversationGroupStatusResp
+	16, // 73: openim.conversation.conversation.GetRecvMsgNotNotifyUserIDs:output_type -> openim.conversation.GetRecvMsgNotNotifyUserIDsResp
+	18, // 74: openim.conversation.conversation.CreateSingleChatConversations:output_type -> openim.conversation.CreateSingleChatConversationsResp
+	20, // 75: openim.conversation.conversation.CreateGroupChatConversations:output_type -> openim.conversation.CreateGroupChatConversationsResp
+	22, // 76: openim.conversation.conversation.SetConversationMaxSeq:output_type -> openim.conversation.SetConversationMaxSeqResp
+	24, // 77: openim.conversation.conversation.SetConversationMinSeq:output_type -> openim.conversation.SetConversationMinSeqResp
+	26, // 78: openim.conversation.conversation.GetConversationIDs:output_type -> openim.conversation.GetConversationIDsResp
+	28, // 79: openim.conversation.conversation.SetConversations:output_type -> openim.conversation.SetConversationsResp
+	30, // 80: openim.conversation.conversation.GetUserConversationIDsHash:output_type -> openim.conversation.GetUserConversationIDsHashResp
+	32, // 81: openim.conversation.conversation.GetConversationsByConversationID:output_type -> openim.conversation.GetConversationsByConversationIDResp
+	34, // 82: openim.conversation.conversation.GetConversationOfflinePushUserIDs:output_type -> openim.conversation.GetConversationOfflinePushUserIDsResp
+	36, // 83: openim.conversation.conversation.GetConversationNotReceiveMessageUserIDs:output_type -> openim.conversation.GetConversationNotReceiveMessageUserIDsResp
+	38, // 84: openim.conversation.conversation.UpdateConversation:output_type -> openim.conversation.UpdateConversationResp
+	40, // 85: openim.conversation.conversation.GetFullOwnerConversationIDs:output_type -> openim.conversation.GetFullOwnerConversationIDsResp
+	42, // 86: openim.conversation.conversation.GetIncrementalConversation:output_type -> openim.conversation.GetIncrementalConversationResp
+	44, // 87: openim.conversation.conversation.GetOwnerConversation:output_type -> openim.conversation.GetOwnerConversationResp
+	46, // 88: openim.conversation.conversation.GetConversationsNeedClearMsg:output_type -> openim.conversation.GetConversationsNeedClearMsgResp
+	48, // 89: openim.conversation.conversation.GetNotNotifyConversationIDs:output_type -> openim.conversation.GetNotNotifyConversationIDsResp
+	50, // 90: openim.conversation.conversation.GetPinnedConversationIDs:output_type -> openim.conversation.GetPinnedConversationIDsResp
+	52, // 91: openim.conversation.conversation.ClearUserConversationMsg:output_type -> openim.conversation.ClearUserConversationMsgResp
+	54, // 92: openim.conversation.conversation.UpdateConversationsByUser:output_type -> openim.conversation.UpdateConversationsByUserResp
+	56, // 93: openim.conversation.conversation.DeleteConversations:output_type -> openim.conversation.DeleteConversationsResp
+	67, // [67:94] is the sub-list for method output_type
+	40, // [40:67] is the sub-list for method input_type
+	40, // [40:40] is the sub-list for extension type_name
+	40, // [40:40] is the sub-list for extension extendee
+	0,  // [0:40] is the sub-list for field type_name
 }
 
 func init() { file_conversation_conversation_proto_init() }
@@ -3676,13 +3852,14 @@ func file_conversation_conversation_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_conversation_conversation_proto_rawDesc), len(file_conversation_conversation_proto_rawDesc)),
-			NumEnums:      0,
-			NumMessages:   56,
+			NumEnums:      1,
+			NumMessages:   58,
 			NumExtensions: 0,
 			NumServices:   1,
 		},
 		GoTypes:           file_conversation_conversation_proto_goTypes,
 		DependencyIndexes: file_conversation_conversation_proto_depIdxs,
+		EnumInfos:         file_conversation_conversation_proto_enumTypes,
 		MessageInfos:      file_conversation_conversation_proto_msgTypes,
 	}.Build()
 	File_conversation_conversation_proto = out.File

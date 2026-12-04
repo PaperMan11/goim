@@ -192,8 +192,8 @@ func (s *NotificationSender) GroupInfoSetNotification(ctx context.Context, group
 }
 
 // MemberQuitNotification 发送成员退出群聊通知。
-// 退群成员发送通知前已被移出群成员列表，群维度推送无法触达其本人（含其他登录端），
-// 因此额外按单聊通知补发给退群者。
+// 只广播给群内剩余成员；退群者本人的多端同步由会话 group_status 标记 + 1300
+// 会话变更通知承担（见 group_logic.markGroupConversationGone），不再向 sn_ 自投递。
 func (s *NotificationSender) MemberQuitNotification(ctx context.Context, group *model.Group, quitMember *model.GroupMember, version uint64, versionID string) error {
 	tips := &sdkws.MemberQuitTips{
 		Group:                mconvert.ModelToPbGroupInfo(group),
@@ -204,15 +204,7 @@ func (s *NotificationSender) MemberQuitNotification(ctx context.Context, group *
 	}
 	s.fillLatestUserInfo(ctx, tips.QuitUser)
 
-	groupErr := s.sendNotificationToGroup(ctx, group.GroupID, int32(constant.MemberQuitNotification), tips)
-
-	// 自投递到退群者本人（sn_ 收件箱），覆盖其多端同步
-	quitErr := s.MsgDispatcher.SendNotification(ctx, quitMember.UserID, quitMember.UserID, "", int32(constant.MemberQuitNotification), msgdispatcher.SessionTypeNotification, tips)
-
-	if groupErr != nil {
-		return groupErr
-	}
-	return quitErr
+	return s.sendNotificationToGroup(ctx, group.GroupID, int32(constant.MemberQuitNotification), tips)
 }
 
 // MemberEnterNotification 发送成员加入群聊通知
@@ -229,14 +221,12 @@ func (s *NotificationSender) MemberEnterNotification(ctx context.Context, group 
 }
 
 // MemberKickedNotification 发送成员被踢出群聊通知。
-// 群维度通知按推送时的群成员列表投递，被踢成员此时已被移出群成员列表，
-// 收不到群维度推送，因此额外按单聊通知逐个补发给被踢成员本人。
+// 群维度广播给剩余成员；被踢者的多端同步由会话 group_status 标记 + 1300 承担，
+// 不再向 sn_ 收件箱自投递。
 func (s *NotificationSender) MemberKickedNotification(ctx context.Context, group *model.Group, kickedMember []*model.GroupMember, version uint64, versionID string) error {
 	kickedUserList := make([]*sdkws.GroupMemberFullInfo, 0, len(kickedMember))
-	kickedUserIDs := make([]string, 0, len(kickedMember))
 	for _, member := range kickedMember {
 		kickedUserList = append(kickedUserList, mconvert.ModelToPbGroupMemberInfo(member))
-		kickedUserIDs = append(kickedUserIDs, member.UserID)
 	}
 	tips := &sdkws.MemberKickedTips{
 		Group:                mconvert.ModelToPbGroupInfo(group),
@@ -255,16 +245,7 @@ func (s *NotificationSender) MemberKickedNotification(ctx context.Context, group
 	s.fillLatestUserInfo(ctx, tips.OpUser)
 	s.fillLatestUserInfo(ctx, tips.KickedUserList...)
 
-	groupErr := s.sendNotificationToGroup(ctx, group.GroupID, int32(constant.MemberKickedNotification), tips)
-
-	// 被踢成员已不在群内，需单独投递到其 sn_ 收件箱才能收到通知
-	opUserID := mcontext.GetOpUserIDFromContext(ctx)
-	kickedErr := s.MsgDispatcher.SendBatchNotification(ctx, opUserID, kickedUserIDs, int32(constant.MemberKickedNotification), msgdispatcher.SessionTypeNotification, tips)
-
-	if groupErr != nil {
-		return groupErr
-	}
-	return kickedErr
+	return s.sendNotificationToGroup(ctx, group.GroupID, int32(constant.MemberKickedNotification), tips)
 }
 
 // AcceptGroupApplicationNotification 发送群聊申请接受通知。
@@ -364,21 +345,16 @@ func (s *NotificationSender) GroupOwnerTransferredNotification(ctx context.Conte
 	return s.sendNotificationToGroup(ctx, group.GroupID, int32(constant.GroupOwnerTransferredNotification), tips)
 }
 
-// GroupDismissedNotification 发送群聊解散通知。
-// memberDeleted 为 true 时成员记录已被删除，群维度推送按成员列表扇出会无人可收，
-// 此时改为按单聊逐个投递给解散前的全体成员。
-func (s *NotificationSender) GroupDismissedNotification(ctx context.Context, group *model.Group, groupOwner *model.GroupMember, memberIDs []string, memberDeleted bool) error {
+// GroupDismissedNotification 发送群聊解散通知（广播给群成员）。
+// 成员记录是否已物理删除不影响本次投递语义：各成员会话已由
+// markGroupConversationGone 打上 group_status 并推 1300，多端据此收敛。
+func (s *NotificationSender) GroupDismissedNotification(ctx context.Context, group *model.Group, groupOwner *model.GroupMember) error {
 	tips := &sdkws.GroupDismissedTips{
 		Group:         mconvert.ModelToPbGroupInfo(group),
 		OpUser:        mconvert.ModelToPbGroupMemberInfo(groupOwner),
 		OperationTime: time.Now().UnixMilli(),
 	}
 	s.fillLatestUserInfo(ctx, tips.OpUser)
-	if memberDeleted {
-		opUserID := mcontext.GetOpUserIDFromContext(ctx)
-		// 成员已被删除，群维度推送无人可收，逐个投递到各成员的 sn_ 收件箱
-		return s.MsgDispatcher.SendBatchNotification(ctx, opUserID, memberIDs, int32(constant.GroupDismissedNotification), msgdispatcher.SessionTypeNotification, tips)
-	}
 	return s.sendNotificationToGroup(ctx, group.GroupID, int32(constant.GroupDismissedNotification), tips)
 }
 

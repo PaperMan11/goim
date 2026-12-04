@@ -57,18 +57,69 @@ func NewConversationModel(convMod, latestMod *mon.Model, barrier syncx.SingleFli
 		convMod:   convMod,
 		latestMod: latestMod,
 	}
+	// 幂等索引：(owner_user_id, conversation_id) 唯一，防止并发/重试产生重复会话记录
+	_ = m.ensureConversationIndexes(context.Background())
 	if !enableCache || rdb == nil {
 		return m
 	}
 	return NewCachedConversationModel(m, rdb, barrier)
 }
 
-func (m *defaultConversationModel) InsertConversation(ctx context.Context, convs []*model.Conversation) error {
-	var docs []any
-	for _, conv := range convs {
-		docs = append(docs, conv)
+// ensureConversationIndexes 幂等创建会话集合的关键索引。
+//
+// 1. 唯一索引 (owner_user_id, conversation_id) — 核心防线：
+//    创建单聊/群聊会话时是"先查再插"（FindConversationOwners → InsertMany），
+//    并发下两个请求都在"查完空、插入前"看到空集合，然后双双 InsertMany 成功 → 重复。
+//    唯一索引让第二次插入被拒绝，BulkWrite with upsert 再把它收敛成 update，
+//    既幂等又不会抛错。
+// 2. 普通索引 owner_user_id — FindConversationsByOwner 等高频查询用。
+func (m *defaultConversationModel) ensureConversationIndexes(ctx context.Context) error {
+	uniq := mongo.IndexModel{
+		Keys: bson.D{
+			{Key: "owner_user_id", Value: 1},
+			{Key: "conversation_id", Value: 1},
+		},
+		Options: options.Index().SetUnique(true).SetName("uniq_owner_conv"),
 	}
-	_, err := m.convMod.Collection.InsertMany(ctx, docs)
+	// CreateOne 对已有索引是 no-op；如果集合里已存在重复 (owner_user_id, conversation_id)
+	// 组合，Mongo 会报 DuplicateKeyError 拒绝创建——此时需要先清理重复数据再重启。
+	if _, err := m.convMod.Collection.Indexes().CreateOne(ctx, uniq); err != nil {
+		return err
+	}
+	ownerIdx := mongo.IndexModel{
+		Keys:    bson.D{{Key: "owner_user_id", Value: 1}},
+		Options: options.Index().SetName("idx_owner_user_id"),
+	}
+	if _, err := m.convMod.Collection.Indexes().CreateOne(ctx, ownerIdx); err != nil {
+		return err
+	}
+	return nil
+}
+
+// InsertConversation 批量新建会话，用 BulkWrite + upsert 实现幂等插入。
+// 并发/重试导致的重复写（owner_user_id, conversation_id）不会再产生重复文档。
+func (m *defaultConversationModel) InsertConversation(ctx context.Context, convs []*model.Conversation) error {
+	if len(convs) == 0 {
+		return nil
+	}
+	models := make([]mongo.WriteModel, 0, len(convs))
+	for _, conv := range convs {
+		if conv == nil || conv.OwnerUserID == "" || conv.ConversationID == "" {
+			continue
+		}
+		filter := bson.M{
+			"owner_user_id":   conv.OwnerUserID,
+			"conversation_id": conv.ConversationID,
+		}
+		models = append(models, mongo.NewUpdateOneModel().
+			SetFilter(filter).
+			SetUpdate(bson.M{"$set": conv}).
+			SetUpsert(true))
+	}
+	if len(models) == 0 {
+		return nil
+	}
+	_, err := m.convMod.Collection.BulkWrite(ctx, models)
 	return err
 }
 
