@@ -512,9 +512,13 @@ func (l *Logic) pullMessage(ctx context.Context, userID string, conversationID s
 		l.Errorf("get seq conversation failed, err: %v, conversationID: %s", err, conversationID)
 		return nil, false, err
 	}
-	minSeq, maxSeq := seqConversation.MinSeq, seqConversation.MaxSeq
-	minSeq = max(seqUserModel.EffectiveMinSeq(seqUser.MinSeq, minSeq), seqStart)
-	maxSeq = min(seqUserModel.EffectiveMaxSeq(seqUser.MaxSeq, maxSeq), seqEnd)
+	// 有效边界（未按本次请求区间裁剪）：用于判定本批之后是否真的没有更多数据。
+	// 裁剪后的 min/max 必然包含于请求区间，若直接与请求端点比较会导致 IsEnd 恒真，
+	// 客户端同步/翻页在第一批就认为"已拉完"（表现为每次登录只多拉 100 条）。
+	effMinSeq := seqUserModel.EffectiveMinSeq(seqUser.MinSeq, seqConversation.MinSeq)
+	effMaxSeq := seqUserModel.EffectiveMaxSeq(seqUser.MaxSeq, seqConversation.MaxSeq)
+	minSeq := max(effMinSeq, seqStart)
+	maxSeq := min(effMaxSeq, seqEnd)
 	if minSeq > maxSeq {
 		return &sdkws.PullMsgs{
 			IsEnd:  true,
@@ -540,10 +544,10 @@ func (l *Logic) pullMessage(ctx context.Context, userID string, conversationID s
 	)
 	switch order {
 	case sdkws.PullOrder_PullOrderAsc:
-		isEnd = seqEnd >= maxSeq
+		isEnd = seqEnd >= effMaxSeq
 		endSeq = seqConversation.MaxSeq
 	case sdkws.PullOrder_PullOrderDesc:
-		isEnd = seqStart <= minSeq
+		isEnd = seqStart <= effMinSeq
 		endSeq = seqConversation.MinSeq
 	}
 
