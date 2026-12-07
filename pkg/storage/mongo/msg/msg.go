@@ -532,16 +532,21 @@ func (m *defaultMsgModel) GetMinSeq(ctx context.Context, conversationID string) 
 	return 0, nil
 }
 
-// UpdateRevoke 更新消息撤回状态：定位文档 → $set msgs.N.revoke（不修改原始 Msg）
+// UpdateRevoke 更新消息撤回状态：定位文档 → $set msgs.N.revoke + 改写消息本体为撤回形态
+// 撤回信息独立存储在 MsgInfoModel.Revoke；同时把内层 MsgDataModel.content_type 改为 Revoke、
+// status 改为 MsgStatusHasDeleted，历史拉取时客户端可直接按 Revoke 形态渲染。
 func (m *defaultMsgModel) UpdateRevoke(ctx context.Context, conversationID string, seq int64, revoke *model.RevokeModel) error {
 	doc := &model.MsgDocModel{}
 	docID := doc.GetDocID(conversationID, seq)
 	msgIndex := doc.GetMsgIndex(seq)
 
+	prefix := "msgs." + convert.ToString(msgIndex) + "."
 	filter := bson.M{"doc_id": docID}
 	update := bson.M{
 		"$set": bson.M{
-			"msgs." + convert.ToString(msgIndex) + ".revoke": revoke,
+			prefix + "revoke":                 revoke,
+			prefix + "msg.content_type":       constant.Revoke,
+			prefix + "msg.status":             constant.MsgStatusHasDeleted,
 		},
 	}
 	_, err := m.mod.UpdateOne(ctx, filter, update)

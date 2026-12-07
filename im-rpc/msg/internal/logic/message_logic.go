@@ -613,7 +613,7 @@ func buildRevokeNotificationContent(msg *model.MsgInfoModel) (string, error) {
 // handleQuote 处理引用消息：若被引用消息已被撤回，把引用体改写为撤回通知，
 // 使客户端展示"原消息已撤回"而非原始内容。cache 在批量消息间复用回源结果，避免同一 seq 重复回源。
 func (l *Logic) handleQuote(ctx context.Context, conversationID, userID string, msgs []*model.MsgInfoModel) {
-	quoteCache := make(map[int64]*model.MsgInfoModel)
+	//quoteCache := make(map[int64]*model.MsgInfoModel)
 	for _, msg := range msgs {
 		if msg == nil || msg.Msg == nil {
 			continue
@@ -649,7 +649,7 @@ func (l *Logic) handleQuote(ctx context.Context, conversationID, userID string, 
 		}
 
 		// 回源取被引用消息（带 Revoke）
-		var quoted *model.MsgInfoModel
+		/*var quoted *model.MsgInfoModel
 		if v, ok := quoteCache[quote.QuoteMessage.Seq]; ok {
 			quoted = v
 		} else if quote.QuoteMessage.Seq > 0 {
@@ -669,7 +669,7 @@ func (l *Logic) handleQuote(ctx context.Context, conversationID, userID string, 
 		}
 
 		// 已撤回：改写引用体为撤回通知（复用 handleDeletedAndRevoked 的撤回内容构造）
-		quote.QuoteMessage.ContentType = constant.MsgRevokeNotification
+		quote.QuoteMessage.ContentType = constant.Revoke
 		quote.QuoteMessage.Content = quoted.Msg.Content
 
 		data, err := quote.Marshal()
@@ -677,7 +677,7 @@ func (l *Logic) handleQuote(ctx context.Context, conversationID, userID string, 
 			l.Errorf("handleQuote marshal quote failed, err=%v", err)
 			continue
 		}
-		msg.Msg.Content = data
+		msg.Msg.Content = data*/
 	}
 }
 
