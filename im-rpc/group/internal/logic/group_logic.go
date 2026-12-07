@@ -1235,6 +1235,9 @@ func (l *Logic) MuteGroupMember(ctx context.Context, req *pbgroup.MuteGroupMembe
 		l.Errorf("mute group member failed, groupID: %s, userID: %s, err: %v", groupID, mutedUser.UserID, err)
 		return nil, err
 	}
+	// mutedUser 是更新前的快照，需回填最新禁言状态，否则客户端按旧值覆盖本地成员信息
+	mutedUser.MuteEndTime = muteEndTime
+	mutedUser.UpdatedAt = now
 
 	groupVersionLog, err := l.svcCtx.VersionLogModel.IncrVersionLog(ctx, groupID, mutedUser.UserID, model.VersionStateUpdate)
 	if err != nil {
@@ -1278,13 +1281,17 @@ func (l *Logic) CancelMuteGroupMember(ctx context.Context, req *pbgroup.CancelMu
 		opUser, mutedUser = mutedUser, opUser
 	}
 
+	now := timex.Now()
 	if err := l.svcCtx.GroupModel.UpdateMember(ctx, groupID, mutedUser.UserID, map[string]any{
 		"mute_end_time": time.Unix(0, 0),
-		"updated_at":    timex.Now(),
+		"updated_at":    now,
 	}); err != nil {
 		l.Errorf("cancel mute group member failed, groupID: %s, userID: %s, err: %v", groupID, mutedUser.UserID, err)
 		return nil, err
 	}
+	// mutedUser 是更新前的快照，需回填已解禁状态（0 表示未禁言），否则客户端仍显示禁言中
+	mutedUser.MuteEndTime = time.Unix(0, 0)
+	mutedUser.UpdatedAt = now
 
 	groupVersionLog, err := l.svcCtx.VersionLogModel.IncrVersionLog(ctx, groupID, mutedUser.UserID, model.VersionStateUpdate)
 	if err != nil {
@@ -1456,6 +1463,8 @@ func (l *Logic) MuteGroup(ctx context.Context, req *pbgroup.MuteGroupReq) (*pbgr
 		l.Errorf("update group status failed, groupID: %s, err: %v", groupID, err)
 		return nil, err
 	}
+	// group 是更新前的快照，需回填最新状态，否则通知载荷中的群状态仍是"未禁言"
+	group.Status = constant.GroupStatusMuted
 
 	groupVersionLog, err := l.svcCtx.VersionLogModel.IncrVersionLog(ctx, groupID, model.VersionGroupChangeID, model.VersionStateUpdate)
 	if err != nil {
@@ -1499,6 +1508,8 @@ func (l *Logic) CancelMuteGroup(ctx context.Context, req *pbgroup.CancelMuteGrou
 		l.Errorf("update group status failed, groupID: %s, err: %v", groupID, err)
 		return nil, err
 	}
+	// group 是更新前的快照，需回填最新状态，否则通知载荷中的群状态仍是"禁言中"
+	group.Status = constant.GroupOk
 
 	groupVersionLog, err := l.svcCtx.VersionLogModel.IncrVersionLog(ctx, groupID, model.VersionGroupChangeID, model.VersionStateUpdate)
 	if err != nil {
