@@ -88,7 +88,8 @@ func (mt *MsgTransfer) consumeMsg(ctx context.Context, msg queuex.Message) error
 }
 
 // fixNotifyOptions 对未显式配置的默认通知（IsSendMsg）：按"实时信号不打扰"语义，
-// 原地关闭离线推送与未读计数，保证在线端与离线端 pull 补齐时行为一致。
+// 原地关闭离线推送与未读计数（unreadCount=true 表示不计未读），保证在线端与离线端
+// pull 补齐时行为一致。
 // 必须在推送前执行；注意不可用 NewOptions 重建 Options（会丢失 history/persistent
 // 等标志，导致落库消息语义错乱）。
 func fixNotifyOptions(msg *sdkws.MsgData) {
@@ -96,7 +97,7 @@ func fixNotifyOptions(msg *sdkws.MsgData) {
 	if !msgOpts.IsNotNotification() && msgOpts.IsSendMsg() {
 		msg.Options = msgprocessor.WithOptions(msg.Options,
 			msgprocessor.WithOfflinePush(false),
-			msgprocessor.WithUnreadCount(false),
+			msgprocessor.WithUnreadCount(true),
 		)
 	}
 }

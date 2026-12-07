@@ -206,7 +206,8 @@ func (d *defaultMsgDispatcher) buildMessageOptions(config *NotificationConfig, s
 	}
 
 	if config.IsSendMsg {
-		opts = msgprocessor.WithOptions(opts, msgprocessor.WithUnreadCount(true))
+		// unreadCount：true=不计入未读。带消息内容的通知需要计入未读，故显式置 false
+		opts = msgprocessor.WithOptions(opts, msgprocessor.WithUnreadCount(false))
 	}
 
 	if config.OfflinePush.Enable {

@@ -498,7 +498,7 @@ MsgGateway              Client B
   "msgFrom": 100,
   "contentType": 101,
   "content": "{\"text\":\"Hello\",\"atUsers\":[]}",
-  "options": {"history":true,"persistent":true,"offlinePush":true,"unreadCount":true,"conversationUpdate":true,"senderSync":true}
+  "options": {"history":true,"persistent":true,"offlinePush":true,"unreadCount":false,"conversationUpdate":true,"senderSync":true}
 }
 ```
 

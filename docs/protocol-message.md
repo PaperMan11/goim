@@ -297,7 +297,7 @@
 {"msgContent":"1"}
 ```
 
-约定 `options` 全部关闭（history/persistent/offlinePush/unreadCount/conversationUpdate 均为 false），不落库、不计未读。
+约定 `options` 基本关闭（history/persistent/offlinePush/conversationUpdate 均为 false，`unreadCount=true` 表示不计未读），不落库、不计未读。
 
 ### 3.13 引用消息（114 Quote）
 
@@ -325,7 +325,7 @@
 
 ### 3.16 不触发会话的自定义消息（119 CustomNotTriggerConversation）
 
-格式同 110。约定 `conversationUpdate=false`、`unreadCount=false`，仅透传不更新会话列表。
+格式同 110。约定 `conversationUpdate=false`、`unreadCount=true`（不计未读），仅透传不更新会话列表。
 
 ### 3.17 仅在线自定义消息（120 CustomOnlineOnly）
 
@@ -596,7 +596,7 @@
 | `history` | 是否历史消息（拉取可见） |
 | `persistent` | 是否持久化落库 |
 | `offlinePush` | 是否离线推送（APNs/FCM 等） |
-| `unreadCount` | 是否计入未读数 |
+| `unreadCount` | 是否**不计入**未读数（true=不计入，false=计入） |
 | `conversationUpdate` | 是否更新接收端会话 |
 | `senderSync` | 是否同步到发送者其他端 |
 | `notPrivate` | 是否非私有（通知类消息置 true） |
@@ -610,11 +610,11 @@
 
 | 场景 | history | persistent | offlinePush | unreadCount | conversationUpdate | senderSync |
 |---|---|---|---|---|---|---|
-| 普通聊天消息 | true | true | true | true | true | true |
-| Typing | false | false | false | false | false | false |
-| 撤回 | false | true | false | false | true | true |
-| 仅在线自定义 | false | false | false | false | false | false |
-| 系统通知（可靠） | true | true | true | false | true | false |
+| 普通聊天消息 | true | true | true | false | true | true |
+| Typing | false | false | false | true | false | false |
+| 撤回 | false | true | false | true | true | true |
+| 仅在线自定义 | false | false | false | true | false | false |
+| 系统通知（可靠） | true | true | true | true | true | false |
 
 > 撤回/删除（2101/2102）使用 `ReliableNotificationNoMsg`（history=true、persistent=true）保证可补拉，消息落在原聊天会话（`si_`/`sg_`）并占用其 seq，推送信封与落库使用同一会话 ID（不再路由到 `n_` 通知会话）；客户端按 tips 就地更新原消息，是否展示由客户端决定。通知类消息不改变会话类别：聊天会话内的 tips 仍放在 `msgs`，`NotificationMsgs` 只承载通知会话（`sn_`/`n_`）的消息。
 
@@ -633,7 +633,7 @@
   "senderNickname":"Alice","senderFaceURL":"https://cdn.example.com/u/001.png",
   "sessionType":1,"msgFrom":100,"contentType":101,
   "content":"{\"text\":\"Hello, 世界\",\"atUsers\":[]}",
-  "options":{"history":true,"persistent":true,"offlinePush":true,"unreadCount":true,"conversationUpdate":true,"senderSync":true,"isSendMsg":true},
+  "options":{"history":true,"persistent":true,"offlinePush":true,"unreadCount":false,"conversationUpdate":true,"senderSync":true,"isSendMsg":true},
   "offlinePushInfo":{"title":"Alice","desc":"Hello, 世界","iOSPushSound":"default","iOSBadgeCount":true}
 }
 ```
@@ -648,7 +648,7 @@
   "sessionType":3,"msgFrom":100,"contentType":106,
   "content":"{\"text\":\"@user_002 加油吧\",\"atUsers\":[{\"atUserID\":\"user_002\",\"subTop\":\"user_002\"}]}",
   "atUserIDList":["user_002"],
-  "options":{"history":true,"persistent":true,"offlinePush":true,"unreadCount":true,"conversationUpdate":true,"senderSync":true,"isSendMsg":true},
+  "options":{"history":true,"persistent":true,"offlinePush":true,"unreadCount":false,"conversationUpdate":true,"senderSync":true,"isSendMsg":true},
   "offlinePushInfo":{"title":"项目组","desc":"Alice: @user_002 加油吧","iOSPushSound":"default","iOSBadgeCount":true}
 }
 ```
@@ -661,7 +661,7 @@
   "clientMsgID":"client-uuid-0005","senderPlatformID":1,
   "sessionType":1,"msgFrom":100,"contentType":102,
   "content":"{\"origPictureElem\":{\"url\":\"https://cdn.example.com/img/p=1\",\"width\":1920,\"height\":1080,\"fileSize\":500000},\"bigPictureElem\":{\"url\":\"https://cdn.example.com/img/p=1-big\",\"width\":3840,\"height\":2160},\"snapShotElem\":{\"url\":\"https://cdn.example.com/img/p=1-thumb\",\"width\":300,\"height\":300}}",
-  "options":{"history":true,"persistent":true,"offlinePush":false,"unreadCount":true,"conversationUpdate":true,"senderSync":true,"isSendMsg":true},
+  "options":{"history":true,"persistent":true,"offlinePush":false,"unreadCount":false,"conversationUpdate":true,"senderSync":true,"isSendMsg":true},
   "offlinePushInfo":{"title":"Alice","desc":"[图片]","iOSPushSound":"default","iOSBadgeCount":true}
 }
 ```
@@ -674,7 +674,7 @@
   "clientMsgID":"client-uuid-0015","senderPlatformID":1,
   "sessionType":1,"msgFrom":100,"contentType":113,
   "content":"{\"msgContent\":\"1\"}",
-  "options":{"history":false,"persistent":false,"offlinePush":false,"unreadCount":false,"conversationUpdate":false,"senderSync":false,"isNotNotification":true,"isSendMsg":false}
+  "options":{"history":false,"persistent":false,"offlinePush":false,"unreadCount":true,"conversationUpdate":false,"senderSync":false,"isNotNotification":true,"isSendMsg":false}
 }
 ```
 
@@ -686,7 +686,7 @@
   "clientMsgID":"client-uuid-0016","senderPlatformID":1,
   "sessionType":1,"msgFrom":100,"contentType":111,
   "content":"{\"clientMsgID\":\"client-uuid-0001\",\"revokerID\":\"user_001\",\"revokerNickname\":\"Alice\",\"revokerRole\":0,\"sourceMessageSendID\":\"user_001\",\"sourceMessageSenderNickname\":\"Alice\",\"sessionType\":1,\"seq\":1}",
-  "options":{"history":false,"persistent":true,"offlinePush":false,"unreadCount":false,"conversationUpdate":true,"senderSync":true,"isSendMsg":false}
+  "options":{"history":false,"persistent":true,"offlinePush":false,"unreadCount":true,"conversationUpdate":true,"senderSync":true,"isSendMsg":false}
 }
 ```
 
@@ -698,7 +698,7 @@
   "clientMsgID":"client-uuid-0017","senderNickname":"系统助手",
   "sessionType":1,"msgFrom":200,"contentType":203,
   "content":"{\"serviceName\":\"platform_login\",\"data\":\"{\\\"service\\\":\\\"platform_login\\\",\\\"time\\\":1650000000000}\"}",
-  "options":{"history":true,"persistent":true,"offlinePush":true,"unreadCount":false,"conversationUpdate":true,"notPrivate":true,"isNotNotification":true,"isSendMsg":true},
+  "options":{"history":true,"persistent":true,"offlinePush":true,"unreadCount":true,"conversationUpdate":true,"notPrivate":true,"isNotNotification":true,"isSendMsg":true},
   "offlinePushInfo":{"title":"系统助手","desc":"平台登录提醒","iOSPushSound":"default","iOSBadgeCount":true}
 }
 ```

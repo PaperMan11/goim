@@ -51,17 +51,17 @@ func (l *Logic) processMsgOptions(msgData *sdkws.MsgData) {
 		constant.File, constant.AtText, constant.Merger, constant.Card,
 		constant.Location, constant.Custom, constant.Quote, constant.AdvancedText, constant.MarkdownText:
 	case constant.Revoke:
-		msgprocessor.SetOrSwitchOption(msgData.Options, constant.IsUnreadCount, false)
+		msgprocessor.SetOrSwitchOption(msgData.Options, constant.IsUnreadCount, true)
 		msgprocessor.SetOrSwitchOption(msgData.Options, constant.IsOfflinePush, false)
 	case constant.HasReadReceipt:
 		msgprocessor.SetOrSwitchOption(msgData.Options, constant.IsConversationUpdate, false)
 		msgprocessor.SetOrSwitchOption(msgData.Options, constant.IsSenderConversationUpdate, false)
-		msgprocessor.SetOrSwitchOption(msgData.Options, constant.IsUnreadCount, false)
+		msgprocessor.SetOrSwitchOption(msgData.Options, constant.IsUnreadCount, true)
 		msgprocessor.SetOrSwitchOption(msgData.Options, constant.IsOfflinePush, false)
 	case constant.Typing:
 		msgprocessor.SetOrSwitchOption(msgData.Options, constant.IsConversationUpdate, false)
 		msgprocessor.SetOrSwitchOption(msgData.Options, constant.IsSenderConversationUpdate, false)
-		msgprocessor.SetOrSwitchOption(msgData.Options, constant.IsUnreadCount, false)
+		msgprocessor.SetOrSwitchOption(msgData.Options, constant.IsUnreadCount, true)
 		msgprocessor.SetOrSwitchOption(msgData.Options, constant.IsOfflinePush, false)
 		msgprocessor.SetOrSwitchOption(msgData.Options, constant.IsHistory, false)
 		msgprocessor.SetOrSwitchOption(msgData.Options, constant.IsPersistent, false)

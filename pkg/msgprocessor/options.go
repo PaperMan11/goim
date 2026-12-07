@@ -14,7 +14,9 @@ func NewOptions(opts ...OptionsOpt) Options {
 	options[constant.IsHistory] = false
 	options[constant.IsPersistent] = false
 	options[constant.IsOfflinePush] = false
-	options[constant.IsUnreadCount] = false
+	// unreadCount：true 表示不计入未读数。默认 true（通知类默认不打扰），
+	// 真正需要计入未读的消息由调用方显式置 false。
+	options[constant.IsUnreadCount] = true
 	options[constant.IsConversationUpdate] = false
 	options[constant.IsSenderSync] = true
 	options[constant.IsNotPrivate] = false
