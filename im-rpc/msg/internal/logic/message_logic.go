@@ -617,7 +617,7 @@ func buildRevokeNotificationContent(msg *model.MsgInfoModel) (string, error) {
 // handleQuote 处理引用消息：若被引用消息已被撤回，把引用体改写为撤回通知，
 // 使客户端展示"原消息已撤回"而非原始内容。cache 在批量消息间复用回源结果，避免同一 seq 重复回源。
 func (l *Logic) handleQuote(ctx context.Context, conversationID, userID string, msgs []*model.MsgInfoModel) {
-	//quoteCache := make(map[int64]*model.MsgInfoModel)
+	quoteCache := make(map[int64]*model.MsgInfoModel)
 	for _, msg := range msgs {
 		if msg == nil || msg.Msg == nil {
 			continue
@@ -648,19 +648,18 @@ func (l *Logic) handleQuote(ctx context.Context, conversationID, userID string, 
 		}
 
 		// 无 seq 且已是撤回通知：无法回源，跳过
-		if quote.QuoteMessage.Seq <= 0 && quote.QuoteMessage.ContentType == constant.MsgRevokeNotification {
+		if quote.QuoteMessage.Seq <= 0 {
 			continue
 		}
 
-		// 回源取被引用消息（带 Revoke）
-		/*var quoted *model.MsgInfoModel
-		if v, ok := quoteCache[quote.QuoteMessage.Seq]; ok {
-			quoted = v
-		} else if quote.QuoteMessage.Seq > 0 {
-			info, err := l.svcCtx.MsgModel.FindInfoBySeq(ctx, conversationID, quote.QuoteMessage.Seq)
-			if err != nil && !errors.Is(err, msgModel.ErrMsgNotFound) {
+		// 回源取被引用消息（带 Revoke）：撤回信息独立存于 MsgInfoModel.Revoke，
+		// 正常路径下消息本体不保证已被改写，故以 Revoke 是否存在为准
+		quoted, ok := quoteCache[quote.QuoteMessage.Seq]
+		if !ok {
+			info, ferr := l.svcCtx.MsgModel.FindInfoBySeq(ctx, conversationID, quote.QuoteMessage.Seq)
+			if ferr != nil && !errors.Is(ferr, msgModel.ErrMsgNotFound) {
 				l.Errorf("handleQuote FindInfoBySeq failed, err=%v, conversationID=%s, seq=%d",
-					err, conversationID, quote.QuoteMessage.Seq)
+					ferr, conversationID, quote.QuoteMessage.Seq)
 				continue
 			}
 			quoted = info
@@ -672,17 +671,60 @@ func (l *Logic) handleQuote(ctx context.Context, conversationID, userID string, 
 			continue
 		}
 
-		// 已撤回：改写引用体为撤回通知（复用 handleDeletedAndRevoked 的撤回内容构造）
-		quote.QuoteMessage.ContentType = constant.Revoke
-		quote.QuoteMessage.Content = quoted.Msg.Content
-
-		data, err := quote.Marshal()
-		if err != nil {
-			l.Errorf("handleQuote marshal quote failed, err=%v", err)
+		revokeContent, cerr := buildRevokeNotificationContent(quoted)
+		if cerr != nil {
+			l.Errorf("handleQuote build revoke content failed, err=%v, conversationID=%s, seq=%d",
+				cerr, conversationID, quote.QuoteMessage.Seq)
 			continue
 		}
-		msg.Msg.Content = data*/
+		rewritten, changed, merr := markQuoteRevokedContent(msg.Msg.Content, revokeContent)
+		if merr != nil {
+			l.Errorf("handleQuote rewrite quote failed, err=%v, conversationID=%s, seq=%d",
+				merr, conversationID, quote.QuoteMessage.Seq)
+			continue
+		}
+		if changed {
+			msg.Msg.Content = rewritten
+		}
 	}
+}
+
+// markQuoteRevokedContent 就地改写引用体的 quoteMessage 为撤回形态（contentType=111 + 撤回通知内容）。
+// 不用 msgcontent.QuoteContent 反序列化后重新 Marshal：该结构只声明协议字段，重排会丢掉客户端
+// 扩展字段（senderNickname / elmType / text 等），导致引用预览丢失发送者昵称。
+func markQuoteRevokedContent(content, revokeContent string) (string, bool, error) {
+	var root map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(content), &root); err != nil {
+		return "", false, err
+	}
+	rawQuote, ok := root["quoteMessage"]
+	if !ok {
+		return "", false, nil
+	}
+	var quoteMessage map[string]json.RawMessage
+	if err := json.Unmarshal(rawQuote, &quoteMessage); err != nil {
+		return "", false, err
+	}
+	quotedType, err := json.Marshal(constant.Revoke)
+	if err != nil {
+		return "", false, err
+	}
+	quotedContent, err := json.Marshal(revokeContent)
+	if err != nil {
+		return "", false, err
+	}
+	quoteMessage["contentType"] = quotedType
+	quoteMessage["content"] = quotedContent
+	encodedQuote, err := json.Marshal(quoteMessage)
+	if err != nil {
+		return "", false, err
+	}
+	root["quoteMessage"] = encodedQuote
+	encoded, err := json.Marshal(root)
+	if err != nil {
+		return "", false, err
+	}
+	return string(encoded), true, nil
 }
 
 func (l *Logic) GetSeqMessage(ctx context.Context, req *pbmsg.GetSeqMessageReq) (*pbmsg.GetSeqMessageResp, error) {
