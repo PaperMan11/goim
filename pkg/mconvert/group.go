@@ -3,6 +3,7 @@ package mconvert
 import (
 	"github.com/PaperMan11/goim/pkg/protocol/sdkws"
 	"github.com/PaperMan11/goim/pkg/storage/model"
+	"github.com/PaperMan11/goim/pkg/utils/timex"
 )
 
 func ModelToPbGroupInfo(group *model.Group) *sdkws.GroupInfo {
@@ -25,7 +26,7 @@ func ModelToPbGroupInfo(group *model.Group) *sdkws.GroupInfo {
 		NeedVerification:       int32(group.NeedVerification),
 		LookMemberInfo:         int32(group.LookMemberInfo),
 		ApplyMemberFriend:      int32(group.ApplyMemberFriend),
-		NotificationUpdateTime: group.NotificationUpdateTime.UnixMilli(),
+		NotificationUpdateTime: timex.UnixMilliOrZero(group.NotificationUpdateTime),
 		NotificationUserID:     group.NotificationUserID,
 	}
 }
@@ -45,7 +46,7 @@ func ModelToPbGroupMemberInfo(member *model.GroupMember) *sdkws.GroupMemberFullI
 		JoinSource:     int32(member.JoinSource),
 		OperatorUserID: member.OperatorUserID,
 		Ex:             member.Extra,
-		MuteEndTime:    member.MuteEndTime.UnixMilli(),
+		MuteEndTime:    timex.UnixMilliOrZero(member.MuteEndTime),
 		InviterUserID:  member.InviterUserID,
 	}
 }

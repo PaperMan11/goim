@@ -96,7 +96,6 @@ func (l *Logic) CreateGroup(ctx context.Context, req *pbgroup.CreateGroupReq) (*
 		GroupID:        group.GroupID,
 		UserID:         ownerUserID,
 		RoleLevel:      constant.GroupOwner,
-		Nickname:       groupInfo.GetGroupName(),
 		JoinTime:       now,
 		JoinSource:     constant.JoinByAdmin,
 		OperatorUserID: ownerUserID,
@@ -107,7 +106,6 @@ func (l *Logic) CreateGroup(ctx context.Context, req *pbgroup.CreateGroupReq) (*
 			GroupID:        group.GroupID,
 			UserID:         userID,
 			RoleLevel:      constant.GroupAdmin,
-			Nickname:       groupInfo.GetGroupName(),
 			JoinTime:       now,
 			JoinSource:     constant.JoinByAdmin,
 			OperatorUserID: ownerUserID,
@@ -119,13 +117,14 @@ func (l *Logic) CreateGroup(ctx context.Context, req *pbgroup.CreateGroupReq) (*
 			GroupID:        group.GroupID,
 			UserID:         userID,
 			RoleLevel:      constant.GroupOrdinaryUsers,
-			Nickname:       groupInfo.GetGroupName(),
 			JoinTime:       now,
 			JoinSource:     constant.JoinByAdmin,
 			OperatorUserID: ownerUserID,
 			UpdatedAt:      now,
 		})
 	}
+	// 昵称/头像取用户最新资料，而不是群名称
+	l.fillMemberUserInfo(ctx, members)
 
 	if err := l.svcCtx.GroupModel.InsertMembers(ctx, members); err != nil {
 		l.Errorf("insert members failed, groupID: %s, err: %v", group.GroupID, err)
@@ -363,6 +362,48 @@ func (l *Logic) GetGroups(ctx context.Context, req *pbgroup.GetGroupsReq) (*pbgr
 
 // ==================== 群成员管理 ====================
 
+// fillMemberUserInfo 为缺少昵称/头像的群成员补全最新用户资料。
+// 只填空值：群昵称（member.Nickname）一旦由用户或管理员设置过就保留，不会被全局昵称覆盖。
+func (l *Logic) fillMemberUserInfo(ctx context.Context, members []*model.GroupMember) {
+	userIDs := make([]string, 0, len(members))
+	for _, m := range members {
+		if m == nil || (m.Nickname != "" && m.FaceURL != "") {
+			continue
+		}
+		userIDs = append(userIDs, m.UserID)
+	}
+	if len(userIDs) == 0 {
+		return
+	}
+
+	resp, err := l.svcCtx.UserService.GetDesignateUsers(ctx, &pbuser.GetDesignateUsersReq{UserIDs: userIDs})
+	if err != nil {
+		l.Errorf("get designate users for group member failed, userIDs: %v, err: %v", userIDs, err)
+		return
+	}
+	userMap := make(map[string]*sdkws.UserInfo, len(resp.GetUsersInfo()))
+	for _, u := range resp.GetUsersInfo() {
+		if u != nil {
+			userMap[u.UserID] = u
+		}
+	}
+	for _, m := range members {
+		if m == nil {
+			continue
+		}
+		u, ok := userMap[m.UserID]
+		if !ok {
+			continue
+		}
+		if m.Nickname == "" {
+			m.Nickname = u.Nickname
+		}
+		if m.FaceURL == "" {
+			m.FaceURL = u.FaceURL
+		}
+	}
+}
+
 func (l *Logic) GetGroupMemberList(ctx context.Context, req *pbgroup.GetGroupMemberListReq) (*pbgroup.GetGroupMemberListResp, error) {
 	groupID := req.GetGroupID()
 	if groupID == "" {
@@ -374,6 +415,8 @@ func (l *Logic) GetGroupMemberList(ctx context.Context, req *pbgroup.GetGroupMem
 		l.Errorf("find members by group failed, groupID: %s, err: %v", groupID, err)
 		return nil, err
 	}
+	// 存量成员可能没有昵称/头像快照，补全后再做关键字过滤
+	l.fillMemberUserInfo(ctx, members)
 
 	filter := req.GetFilter()
 	keyword := req.GetKeyword()
@@ -413,7 +456,7 @@ func (l *Logic) GetGroupMembersInfo(ctx context.Context, req *pbgroup.GetGroupMe
 		return &pbgroup.GetGroupMembersInfoResp{}, nil
 	}
 
-	var memberInfos []*sdkws.GroupMemberFullInfo
+	var members []*model.GroupMember
 	for _, userID := range userIDs {
 		member, err := l.svcCtx.GroupModel.FindMember(ctx, groupID, userID)
 		if err != nil {
@@ -421,8 +464,14 @@ func (l *Logic) GetGroupMembersInfo(ctx context.Context, req *pbgroup.GetGroupMe
 			continue
 		}
 		if member != nil {
-			memberInfos = append(memberInfos, mconvert.ModelToPbGroupMemberInfo(member))
+			members = append(members, member)
 		}
+	}
+	l.fillMemberUserInfo(ctx, members)
+
+	var memberInfos []*sdkws.GroupMemberFullInfo
+	for _, member := range members {
+		memberInfos = append(memberInfos, mconvert.ModelToPbGroupMemberInfo(member))
 	}
 
 	return &pbgroup.GetGroupMembersInfoResp{
@@ -623,6 +672,8 @@ func (l *Logic) JoinGroup(ctx context.Context, req *pbgroup.JoinGroupReq) (*pbgr
 			GroupID:        groupID,
 			UserID:         memberID,
 			RoleLevel:      constant.GroupOrdinaryUsers,
+			Nickname:       joinUser.Nickname,
+			FaceURL:        joinUser.FaceURL,
 			JoinTime:       now,
 			JoinSource:     int(req.GetJoinSource()),
 			OperatorUserID: mcontext.GetOpUserIDFromContext(ctx),
@@ -808,8 +859,13 @@ func (l *Logic) InviteUserToGroup(ctx context.Context, req *pbgroup.InviteUserTo
 		return nil, err
 	}
 	invitedUserIDs := make([]string, 0, len(usersResp.GetUsersInfo()))
+	invitedUserMap := make(map[string]*sdkws.UserInfo, len(usersResp.GetUsersInfo()))
 	for _, user := range usersResp.GetUsersInfo() {
+		if user == nil {
+			continue
+		}
 		invitedUserIDs = append(invitedUserIDs, user.UserID)
+		invitedUserMap[user.UserID] = user
 	}
 
 	inviterUser, err := l.svcCtx.GroupModel.FindMember(ctx, groupID, opUserID)
@@ -849,7 +905,8 @@ func (l *Logic) InviteUserToGroup(ctx context.Context, req *pbgroup.InviteUserTo
 				InviterUserID: opUserID,
 			})
 		} else {
-			members = append(members, &model.GroupMember{
+			invitedUser := invitedUserMap[userID]
+			member := &model.GroupMember{
 				GroupID:        groupID,
 				UserID:         userID,
 				RoleLevel:      constant.GroupOrdinaryUsers,
@@ -858,7 +915,12 @@ func (l *Logic) InviteUserToGroup(ctx context.Context, req *pbgroup.InviteUserTo
 				OperatorUserID: opUserID,
 				InviterUserID:  opUserID,
 				UpdatedAt:      now,
-			})
+			}
+			if invitedUser != nil {
+				member.Nickname = invitedUser.Nickname
+				member.FaceURL = invitedUser.FaceURL
+			}
+			members = append(members, member)
 		}
 	}
 
@@ -1568,6 +1630,7 @@ func (l *Logic) GetGroupMembersCMS(ctx context.Context, req *pbgroup.GetGroupMem
 		l.Errorf("find members by group failed, groupID: %s, err: %v", groupID, err)
 		return nil, err
 	}
+	l.fillMemberUserInfo(ctx, members)
 
 	var memberInfos []*sdkws.GroupMemberFullInfo
 	for _, member := range members {
@@ -1639,6 +1702,7 @@ func (l *Logic) GroupApplicationResponse(ctx context.Context, req *pbgroup.Group
 			InviterUserID:  request.InviterUserID,
 			UpdatedAt:      now,
 		}
+		l.fillMemberUserInfo(ctx, []*model.GroupMember{member})
 
 		if err := l.svcCtx.GroupModel.InsertMember(ctx, member); err != nil {
 			l.Errorf("insert member failed, groupID: %s, userID: %s, err: %v", groupID, fromUserID, err)
@@ -1903,6 +1967,7 @@ func (l *Logic) GetGroupMemberRoleLevel(ctx context.Context, req *pbgroup.GetGro
 	}
 
 	var groupMembers []*sdkws.GroupMemberFullInfo
+	l.fillMemberUserInfo(ctx, groupMember)
 	for _, member := range groupMember {
 		groupMembers = append(groupMembers, mconvert.ModelToPbGroupMemberInfo(member))
 	}
@@ -1930,6 +1995,7 @@ func (l *Logic) GetGroupMemberCache(ctx context.Context, req *pbgroup.GetGroupMe
 		l.Errorf("find group member failed, groupID: %s, groupMemberID: %s, err: %v", req.GetGroupID(), req.GetGroupMemberID(), err)
 		return nil, err
 	}
+	l.fillMemberUserInfo(ctx, []*model.GroupMember{groupMember})
 	return &pbgroup.GetGroupMemberCacheResp{
 		Member: mconvert.ModelToPbGroupMemberInfo(groupMember),
 	}, nil
@@ -2070,6 +2136,7 @@ func (l *Logic) GetIncrementalGroupMember(ctx context.Context, req *pbgroup.GetI
 		for _, m := range members {
 			memberMap[m.UserID] = m
 		}
+		l.fillMemberUserInfo(ctx, members)
 		for _, id := range c.InsertIDs {
 			if m, ok := memberMap[id]; ok {
 				resp.Insert = append(resp.Insert, mconvert.ModelToPbGroupMemberInfo(m))
@@ -2104,6 +2171,7 @@ func (l *Logic) fullGroupMemberResp(ctx context.Context, groupID string) (*pbgro
 		return nil, err
 	}
 	inserts := make([]*sdkws.GroupMemberFullInfo, 0, len(members))
+	l.fillMemberUserInfo(ctx, members)
 	for _, m := range members {
 		inserts = append(inserts, mconvert.ModelToPbGroupMemberInfo(m))
 	}

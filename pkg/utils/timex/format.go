@@ -33,3 +33,12 @@ func ParseUnixMicro(microseconds int64) time.Time {
 func ParseUnixNano(nanoseconds int64) time.Time {
 	return time.Unix(0, nanoseconds)
 }
+
+// UnixMilliOrZero 将 time.Time 转成毫秒时间戳，零值统一返回 0。
+// 避免 time.Time{}.UnixMilli() 产生约 -6795364578871 的负数，被客户端误判为有效时间。
+func UnixMilliOrZero(t time.Time) int64 {
+	if t.IsZero() {
+		return 0
+	}
+	return t.UnixMilli()
+}
