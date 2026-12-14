@@ -1,6 +1,7 @@
 package config
 
 import (
+	"github.com/PaperMan11/goim/pkg/cachex"
 	"github.com/PaperMan11/goim/pkg/localcache"
 	queuex "github.com/PaperMan11/goim/pkg/queue/kafka"
 	"github.com/PaperMan11/goim/pkg/rpcclient"
@@ -15,6 +16,7 @@ type Config struct {
 
 	Mongo          storagemongo.MongoConf
 	LocalCacheConf localcache.CacheConfig
+	Cachex         cachex.Config
 
 	// MsgTransferProducer 异步管道投递：通知消息、typing 等非持久化消息
 	MsgTransferProducer queuex.KafkaConfig

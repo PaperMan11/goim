@@ -1,4 +1,4 @@
-Name: im-push
+﻿Name: im-push
 Mode: pro
 Log:
   ServiceName: im-push
@@ -51,7 +51,7 @@ LocalCacheConf:
   Expire: 5m
   Limit: 1000
   Name: push-cache
-  Topic: push-topic
+  Topic: "goim:rpccache"
 
 Mongo:
   Uri: mongodb://root:123456@127.0.0.1:27017/?authSource=admin
@@ -63,7 +63,7 @@ UserRpc:
       - 127.0.0.1:2379
     Key: user.rpc
   Stub: false
-  EnableCache: false
+  EnableCache: true
 
 GatewayRpc:
   Etcd:
@@ -71,7 +71,7 @@ GatewayRpc:
       - 127.0.0.1:2379
     Key: msggateway.rpc
   Stub: false
-  EnableCache: false
+  EnableCache: true
 
 GroupRpc:
   Etcd:
@@ -79,4 +79,4 @@ GroupRpc:
       - 127.0.0.1:2379
     Key: group.rpc
   Stub: false
-  EnableCache: false
+  EnableCache: true

@@ -3,7 +3,7 @@ package authservice
 import (
 	"context"
 
-	"github.com/PaperMan11/goim/pkg/localcache"
+	"github.com/PaperMan11/goim/pkg/cachex"
 	pbauth "github.com/PaperMan11/goim/pkg/protocol/auth"
 	"github.com/PaperMan11/goim/pkg/rpcclient/authservice"
 	"google.golang.org/grpc"
@@ -16,28 +16,26 @@ type AuthServiceWrapperCache interface {
 
 type AuthService struct {
 	authservice.AuthService
-	localCache localcache.LocalCache
+	cache cachex.Cache
 }
 
-func NewAuthServiceWrapperCache(authService authservice.AuthService, cache localcache.LocalCache, enableCache bool) AuthServiceWrapperCache {
-	if !enableCache {
+func NewAuthServiceWrapperCache(authService authservice.AuthService, cache cachex.Cache, enableCache bool) AuthServiceWrapperCache {
+	if !enableCache || cache == nil {
 		return &AuthService{
 			AuthService: authService,
-			localCache:  nil,
+			cache:       nil,
 		}
-	} else {
-		return &AuthService{
-			AuthService: authService,
-			localCache:  cache,
-		}
+	}
+	return &AuthService{
+		AuthService: authService,
+		cache:       cache,
 	}
 }
 
 func (s *AuthService) ForceLogout(ctx context.Context, in *pbauth.ForceLogoutReq, opts ...grpc.CallOption) (*pbauth.ForceLogoutResp, error) {
-	if s.localCache != nil && in.UserID != "" {
-		key := GetUserTokensKey(in.UserID, in.PlatformID)
-		s.localCache.PublishDelete([]string{key})
-
+	if s.cache != nil && in.UserID != "" {
+		key := cachex.UserTokensKey(in.UserID, in.PlatformID)
+		s.cache.Invalidate(ctx, cachex.EntityUser, []string{key})
 	}
 	return s.AuthService.ForceLogout(ctx, in, opts...)
 }
@@ -59,12 +57,12 @@ func (s *AuthService) GetExistingUserTokens(ctx context.Context, userID string, 
 		return tokens, nil
 	}
 
-	if s.localCache == nil {
+	if s.cache == nil {
 		return fetch()
 	}
 
-	key := GetUserTokensKey(userID, platformID)
-	tokens, err := s.localCache.Take(key, func() (any, error) {
+	key := cachex.UserTokensKey(userID, platformID)
+	tokens, err := s.cache.Take(ctx, cachex.MethodAuthGetExistingUserTokens, key, cachex.EntityUser, func() (any, error) {
 		return fetch()
 	})
 	if err != nil {

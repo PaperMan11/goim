@@ -7,6 +7,7 @@ import (
 
 	"github.com/PaperMan11/goim/im-msggateway/internal"
 	"github.com/PaperMan11/goim/pkg/authverify"
+	"github.com/PaperMan11/goim/pkg/cachex"
 	"github.com/PaperMan11/goim/pkg/localcache"
 	pbmsggateway "github.com/PaperMan11/goim/pkg/protocol/msggateway"
 	userServiceCache "github.com/PaperMan11/goim/pkg/rpccache/userservice"
@@ -74,7 +75,7 @@ func startHubServer(c *internal.MsgGatewayConfig, wsServer internal.WsServer) (h
 
 	redisCli := sredis.MustNewRedis(c.Redis.RedisConf)
 	localCache := localcache.MustNewLocalCache(c.HubServerConf.LocalCacheConf, redisCli)
-	userServiceWrapperCache = userServiceCache.NewUserServiceWrapperCache(userService, localCache, c.UserRpc.EnableCache)
+	userServiceWrapperCache = userServiceCache.NewUserServiceWrapperCache(userService, cachex.New(localCache, redisCli, c.HubServerConf.Cachex), c.UserRpc.EnableCache)
 
 	authverifier := authverify.NewAuthVerify(userServiceWrapperCache)
 	hubServer = internal.NewHubServer(wsServer, authverifier, &c.HubServerConf)

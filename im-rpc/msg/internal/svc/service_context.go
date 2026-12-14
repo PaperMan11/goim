@@ -6,6 +6,7 @@ import (
 
 	"github.com/PaperMan11/goim/im-rpc/msg/internal/config"
 	"github.com/PaperMan11/goim/pkg/authverify"
+	"github.com/PaperMan11/goim/pkg/cachex"
 	_ "github.com/PaperMan11/goim/pkg/lb/iphash"
 	"github.com/PaperMan11/goim/pkg/localcache"
 	queuex "github.com/PaperMan11/goim/pkg/queue"
@@ -69,6 +70,7 @@ func NewServiceContext(c config.Config) *ServiceContext {
 	redisCli := sredis.MustNewRedis(c.Redis.RedisConf)
 	localCache := localcache.MustNewLocalCache(c.LocalCacheConf, redisCli)
 	localCache.Start()
+	cx := cachex.New(localCache, redisCli, c.Cachex)
 
 	singleFlight := syncx.NewSingleFlight()
 
@@ -125,11 +127,11 @@ func NewServiceContext(c config.Config) *ServiceContext {
 		msgService = msgservice.NewMsgService(rpcclient.MustNewClient(c.MsgRpc.RpcClientConf, clientOpts...))
 	}
 
-	userServiceWrapperCache = userServiceCache.NewUserServiceWrapperCache(userService, localCache, c.UserRpc.EnableCache)
+	userServiceWrapperCache = userServiceCache.NewUserServiceWrapperCache(userService, cx, c.UserRpc.EnableCache)
 	authVerifier := authverify.NewAuthVerify(userServiceWrapperCache)
-	convServiceWrapperCache = convServiceCache.NewConversationServiceWrapperCache(convService, localCache, c.ConvRpc.EnableCache)
-	relationServiceWrapperCache = relationServiceCache.NewRelationServiceWrapperCache(relationService, localCache, c.RelationRpc.EnableCache)
-	groupServiceWrapperCache = groupServiceCache.NewGroupServiceWrapperCache(groupService, localCache, c.GroupRpc.EnableCache)
+	convServiceWrapperCache = convServiceCache.NewConversationServiceWrapperCache(convService, cx, c.ConvRpc.EnableCache)
+	relationServiceWrapperCache = relationServiceCache.NewRelationServiceWrapperCache(relationService, cx, c.RelationRpc.EnableCache)
+	groupServiceWrapperCache = groupServiceCache.NewGroupServiceWrapperCache(groupService, cx, c.GroupRpc.EnableCache)
 
 	// msg transfer producer：按会话 key 哈希分区，保证同会话消息在 msgtransfer 串行消费
 	msgTransferProducer := kafkax.MustNewProducer(c.MsgTransferProducer, kafkax.WithHashBalancer())

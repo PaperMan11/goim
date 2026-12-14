@@ -5,7 +5,7 @@ import (
 	"errors"
 	"time"
 
-	"github.com/PaperMan11/goim/pkg/localcache"
+	"github.com/PaperMan11/goim/pkg/cachex"
 	"github.com/PaperMan11/goim/pkg/protocol/sdkws"
 	pbuser "github.com/PaperMan11/goim/pkg/protocol/user"
 	"github.com/PaperMan11/goim/pkg/rpcclient/userservice"
@@ -19,49 +19,47 @@ type UserServiceWrapperCache interface {
 
 type UserService struct {
 	userservice.UserService
-	localCache localcache.LocalCache
+	cache cachex.Cache
 }
 
-func NewUserServiceWrapperCache(userService userservice.UserService, cache localcache.LocalCache, enableCache bool) UserServiceWrapperCache {
-	if !enableCache {
+func NewUserServiceWrapperCache(userService userservice.UserService, cache cachex.Cache, enableCache bool) UserServiceWrapperCache {
+	if !enableCache || cache == nil {
 		return &UserService{
 			UserService: userService,
-			localCache:  nil,
+			cache:       nil,
 		}
-	} else {
-		return &UserService{
-			UserService: userService,
-			localCache:  cache,
-		}
+	}
+	return &UserService{
+		UserService: userService,
+		cache:       cache,
 	}
 }
 
 func (s *UserService) AccountCheck(ctx context.Context, in *pbuser.AccountCheckReq, opts ...grpc.CallOption) (*pbuser.AccountCheckResp, error) {
-	if len(in.CheckUserIDs) != 1 || s.localCache == nil {
+	if len(in.CheckUserIDs) != 1 || s.cache == nil {
 		return s.UserService.AccountCheck(ctx, in, opts...)
 	}
 
-	key := GetValidUserKey(in.CheckUserIDs[0])
-	respI, ok := s.localCache.Get(key)
-	if ok {
-		return respI.(*pbuser.AccountCheckResp), nil
+	key := cachex.ValidUserKey(in.CheckUserIDs[0])
+	if resp, ok := s.cache.Get(ctx, cachex.MethodUserAccountCheck, key, cachex.EntityUser); ok {
+		return resp.(*pbuser.AccountCheckResp), nil
 	}
 
 	resp, err := s.UserService.AccountCheck(ctx, in, opts...)
 	if err != nil {
 		return nil, err
 	}
-	s.localCache.SetWithExpire(key, resp, 5*time.Second)
+	s.cache.SetWithExpire(ctx, cachex.MethodUserAccountCheck, key, cachex.EntityUser, resp, 5*time.Second)
 	return resp, nil
 }
 
 func (s *UserService) IsIMAdmin(ctx context.Context, in *pbuser.IsIMAdminReq, opts ...grpc.CallOption) (*pbuser.IsIMAdminResp, error) {
-	if s.localCache == nil {
+	if s.cache == nil {
 		return s.UserService.IsIMAdmin(ctx, in, opts...)
 	}
 
-	key := GetIMAdminKey(in.UserID)
-	respI, err := s.localCache.Take(key, func() (any, error) {
+	key := cachex.IMAdminKey(in.UserID)
+	respI, err := s.cache.Take(ctx, cachex.MethodUserIsIMAdmin, key, cachex.EntityUser, func() (any, error) {
 		return s.UserService.IsIMAdmin(ctx, in, opts...)
 	})
 	if err != nil {
@@ -86,11 +84,11 @@ func (s *UserService) GetUserInfo(ctx context.Context, userID string) (*sdkws.Us
 		return userInfo.UsersInfo[0], nil
 	}
 
-	if s.localCache == nil {
+	if s.cache == nil {
 		return fetch()
 	}
-	key := GetUserInfoKey(userID)
-	respI, err := s.localCache.Take(key, func() (any, error) {
+	key := cachex.UserInfoKey(userID)
+	respI, err := s.cache.Take(ctx, cachex.MethodUserGetUserInfo, key, cachex.EntityUser, func() (any, error) {
 		return fetch()
 	})
 	if err != nil {
@@ -104,38 +102,38 @@ func (s *UserService) GetUserInfo(ctx context.Context, userID string) (*sdkws.Us
 
 // 更新用户信息
 func (s *UserService) UpdateUserInfo(ctx context.Context, in *pbuser.UpdateUserInfoReq, opts ...grpc.CallOption) (*pbuser.UpdateUserInfoResp, error) {
-	if s.localCache != nil && in.UserInfo.UserID != "" {
-		key := GetUserInfoKey(in.UserInfo.UserID)
-		s.localCache.PublishDelete([]string{key})
+	if s.cache != nil && in.UserInfo.UserID != "" {
+		key := cachex.UserInfoKey(in.UserInfo.UserID)
+		s.cache.Invalidate(ctx, cachex.EntityUser, []string{key})
 	}
 	return s.UserService.UpdateUserInfo(ctx, in, opts...)
 }
 
 // 更新用户信息(扩展)
 func (s *UserService) UpdateUserInfoEx(ctx context.Context, in *pbuser.UpdateUserInfoExReq, opts ...grpc.CallOption) (*pbuser.UpdateUserInfoExResp, error) {
-	if s.localCache != nil && in.UserInfo.UserID != "" {
-		key := GetUserInfoKey(in.UserInfo.UserID)
-		s.localCache.PublishDelete([]string{key})
+	if s.cache != nil && in.UserInfo.UserID != "" {
+		key := cachex.UserInfoKey(in.UserInfo.UserID)
+		s.cache.Invalidate(ctx, cachex.EntityUser, []string{key})
 	}
 	return s.UserService.UpdateUserInfoEx(ctx, in, opts...)
 }
 
 // 设置用户全局消息接收选项
 func (s *UserService) SetGlobalRecvMessageOpt(ctx context.Context, in *pbuser.SetGlobalRecvMessageOptReq, opts ...grpc.CallOption) (*pbuser.SetGlobalRecvMessageOptResp, error) {
-	if s.localCache != nil && in.UserID != "" {
-		userRecvOptKey := GetUserRecvOptKey(in.UserID)
-		s.localCache.PublishDelete([]string{userRecvOptKey})
+	if s.cache != nil && in.UserID != "" {
+		userRecvOptKey := cachex.UserRecvOptKey(in.UserID)
+		s.cache.Invalidate(ctx, cachex.EntityUser, []string{userRecvOptKey})
 	}
 	return s.UserService.SetGlobalRecvMessageOpt(ctx, in, opts...)
 }
 
 // 获取用户全局消息接收选项(未找到时不报错)
 func (s *UserService) GetGlobalRecvMessageOpt(ctx context.Context, in *pbuser.GetGlobalRecvMessageOptReq, opts ...grpc.CallOption) (*pbuser.GetGlobalRecvMessageOptResp, error) {
-	if s.localCache == nil {
+	if s.cache == nil {
 		return s.UserService.GetGlobalRecvMessageOpt(ctx, in, opts...)
 	}
-	userRecvOptKey := GetUserRecvOptKey(in.UserID)
-	respI, err := s.localCache.Take(userRecvOptKey, func() (any, error) {
+	userRecvOptKey := cachex.UserRecvOptKey(in.UserID)
+	respI, err := s.cache.Take(ctx, cachex.MethodUserGetGlobalRecvMessageOpt, userRecvOptKey, cachex.EntityUser, func() (any, error) {
 		return s.UserService.GetGlobalRecvMessageOpt(ctx, in, opts...)
 	})
 	if err != nil {

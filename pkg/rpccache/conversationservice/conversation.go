@@ -3,7 +3,7 @@ package conversationservice
 import (
 	"context"
 
-	"github.com/PaperMan11/goim/pkg/localcache"
+	"github.com/PaperMan11/goim/pkg/cachex"
 	"github.com/PaperMan11/goim/pkg/rpcclient/conversationservice"
 	"google.golang.org/grpc"
 
@@ -17,30 +17,37 @@ type ConversationServiceWrapperCache interface {
 
 type ConversationService struct {
 	conversationservice.ConversationService
-	localCache localcache.LocalCache
+	cache cachex.Cache
 }
 
-func NewConversationServiceWrapperCache(conversationService conversationservice.ConversationService, cache localcache.LocalCache, enableCache bool) ConversationServiceWrapperCache {
-	if !enableCache {
+func NewConversationServiceWrapperCache(conversationService conversationservice.ConversationService, cache cachex.Cache, enableCache bool) ConversationServiceWrapperCache {
+	if !enableCache || cache == nil {
 		return &ConversationService{
 			ConversationService: conversationService,
-			localCache:          nil,
-		}
-	} else {
-		return &ConversationService{
-			ConversationService: conversationService,
-			localCache:          cache,
+			cache:               nil,
 		}
 	}
+	return &ConversationService{
+		ConversationService: conversationService,
+		cache:               cache,
+	}
+}
+
+// invalidate 失效会话相关缓存
+func (s *ConversationService) invalidate(ctx context.Context, keys []string) {
+	if s.cache == nil {
+		return
+	}
+	s.cache.Invalidate(ctx, cachex.EntityConversation, keys)
 }
 
 func (s *ConversationService) GetConversation(ctx context.Context, in *pbconv.GetConversationReq, opts ...grpc.CallOption) (*pbconv.GetConversationResp, error) {
-	if s.localCache == nil {
+	if s.cache == nil {
 		return s.ConversationService.GetConversation(ctx, in, opts...)
 	}
 
-	key := GetUserConversationKey(in.OwnerUserID, in.ConversationID)
-	conversation, err := s.localCache.Take(key, func() (any, error) {
+	key := cachex.UserConversationKey(in.OwnerUserID, in.ConversationID)
+	conversation, err := s.cache.Take(ctx, cachex.MethodConversationGetConversation, key, cachex.EntityConversation, func() (any, error) {
 		resp, err := s.ConversationService.GetConversation(ctx, in, opts...)
 		if err != nil {
 			return nil, err
@@ -56,22 +63,22 @@ func (s *ConversationService) GetConversation(ctx context.Context, in *pbconv.Ge
 }
 
 func (s *ConversationService) SetConversation(ctx context.Context, in *pbconv.SetConversationReq, opts ...grpc.CallOption) (*pbconv.SetConversationResp, error) {
-	if s.localCache != nil && in.Conversation != nil {
-		userConvKey := GetUserConversationKey(in.Conversation.OwnerUserID, in.Conversation.ConversationID)
-		userConvIDsKey := GetUserConversationIDsKey(in.Conversation.OwnerUserID)
-		userPinnedIDsKey := GetUserPinnedConversationIDsKey(in.Conversation.OwnerUserID)
-		s.localCache.PublishDelete([]string{userConvKey, userConvIDsKey, userPinnedIDsKey})
+	if s.cache != nil && in.Conversation != nil {
+		userConvKey := cachex.UserConversationKey(in.Conversation.OwnerUserID, in.Conversation.ConversationID)
+		userConvIDsKey := cachex.UserConversationIDsKey(in.Conversation.OwnerUserID)
+		userPinnedIDsKey := cachex.UserPinnedConversationIDsKey(in.Conversation.OwnerUserID)
+		s.invalidate(ctx, []string{userConvKey, userConvIDsKey, userPinnedIDsKey})
 	}
 	return s.ConversationService.SetConversation(ctx, in, opts...)
 }
 
 func (s *ConversationService) GetRecvMsgNotNotifyUserIDs(ctx context.Context, in *pbconv.GetRecvMsgNotNotifyUserIDsReq, opts ...grpc.CallOption) (*pbconv.GetRecvMsgNotNotifyUserIDsResp, error) {
-	if s.localCache == nil {
+	if s.cache == nil {
 		return s.ConversationService.GetRecvMsgNotNotifyUserIDs(ctx, in, opts...)
 	}
 
-	key := GetRecvMsgNotNotifyUserIDsKey(in.GroupID)
-	userIDs, err := s.localCache.Take(key, func() (any, error) {
+	key := cachex.RecvNotNotifyUserIDsKey(in.GroupID)
+	userIDs, err := s.cache.Take(ctx, cachex.MethodConversationGetRecvMsgNotNotifyUserIDs, key, cachex.EntityConversation, func() (any, error) {
 		resp, err := s.ConversationService.GetRecvMsgNotNotifyUserIDs(ctx, in, opts...)
 		if err != nil {
 			return nil, err
@@ -87,49 +94,49 @@ func (s *ConversationService) GetRecvMsgNotNotifyUserIDs(ctx context.Context, in
 }
 
 func (s *ConversationService) CreateGroupChatConversations(ctx context.Context, in *pbconv.CreateGroupChatConversationsReq, opts ...grpc.CallOption) (*pbconv.CreateGroupChatConversationsResp, error) {
-	if s.localCache != nil {
+	if s.cache != nil {
 		keys := make([]string, 0)
 		for _, userID := range in.UserIDs {
-			userConvIDsKey := GetUserConversationIDsKey(userID)
-			userPinnedIDsKey := GetUserPinnedConversationIDsKey(userID)
+			userConvIDsKey := cachex.UserConversationIDsKey(userID)
+			userPinnedIDsKey := cachex.UserPinnedConversationIDsKey(userID)
 			keys = append(keys, userConvIDsKey, userPinnedIDsKey)
 		}
-		s.localCache.PublishDelete(keys)
+		s.invalidate(ctx, keys)
 	}
 	return s.ConversationService.CreateGroupChatConversations(ctx, in, opts...)
 }
 
 func (s *ConversationService) SetConversationMaxSeq(ctx context.Context, in *pbconv.SetConversationMaxSeqReq, opts ...grpc.CallOption) (*pbconv.SetConversationMaxSeqResp, error) {
-	if s.localCache != nil {
+	if s.cache != nil {
 		keys := make([]string, 0)
 		for _, ownerUserID := range in.OwnerUserID {
-			key := GetUserConversationKey(ownerUserID, in.ConversationID)
+			key := cachex.UserConversationKey(ownerUserID, in.ConversationID)
 			keys = append(keys, key)
 		}
-		s.localCache.PublishDelete(keys)
+		s.invalidate(ctx, keys)
 	}
 	return s.ConversationService.SetConversationMaxSeq(ctx, in, opts...)
 }
 
 func (s *ConversationService) SetConversationMinSeq(ctx context.Context, in *pbconv.SetConversationMinSeqReq, opts ...grpc.CallOption) (*pbconv.SetConversationMinSeqResp, error) {
-	if s.localCache != nil {
+	if s.cache != nil {
 		keys := make([]string, 0)
 		for _, ownerUserID := range in.OwnerUserID {
-			key := GetUserConversationKey(ownerUserID, in.ConversationID)
+			key := cachex.UserConversationKey(ownerUserID, in.ConversationID)
 			keys = append(keys, key)
 		}
-		s.localCache.PublishDelete(keys)
+		s.invalidate(ctx, keys)
 	}
 	return s.ConversationService.SetConversationMinSeq(ctx, in, opts...)
 }
 
 func (s *ConversationService) GetConversationIDs(ctx context.Context, in *pbconv.GetConversationIDsReq, opts ...grpc.CallOption) (*pbconv.GetConversationIDsResp, error) {
-	if s.localCache == nil {
+	if s.cache == nil {
 		return s.ConversationService.GetConversationIDs(ctx, in, opts...)
 	}
 
-	userConvIDsKey := GetUserConversationIDsKey(in.UserID)
-	conversationIDs, err := s.localCache.Take(userConvIDsKey, func() (any, error) {
+	userConvIDsKey := cachex.UserConversationIDsKey(in.UserID)
+	conversationIDs, err := s.cache.Take(ctx, cachex.MethodConversationGetConversationIDs, userConvIDsKey, cachex.EntityConversation, func() (any, error) {
 		resp, err := s.ConversationService.GetConversationIDs(ctx, in, opts...)
 		if err != nil {
 			return nil, err
@@ -145,62 +152,62 @@ func (s *ConversationService) GetConversationIDs(ctx context.Context, in *pbconv
 }
 
 func (s *ConversationService) SetConversations(ctx context.Context, in *pbconv.SetConversationsReq, opts ...grpc.CallOption) (*pbconv.SetConversationsResp, error) {
-	if s.localCache != nil {
+	if s.cache != nil {
 		keys := make([]string, 0)
 		for _, userID := range in.UserIDs {
-			userConvIDsKey := GetUserConversationIDsKey(userID)
-			userPinnedIDsKey := GetUserPinnedConversationIDsKey(userID)
+			userConvIDsKey := cachex.UserConversationIDsKey(userID)
+			userPinnedIDsKey := cachex.UserPinnedConversationIDsKey(userID)
 			keys = append(keys, userConvIDsKey, userPinnedIDsKey)
 		}
-		s.localCache.PublishDelete(keys)
+		s.invalidate(ctx, keys)
 	}
 	return s.ConversationService.SetConversations(ctx, in, opts...)
 }
 
 func (s *ConversationService) UpdateConversation(ctx context.Context, in *pbconv.UpdateConversationReq, opts ...grpc.CallOption) (*pbconv.UpdateConversationResp, error) {
-	if s.localCache != nil && in.ConversationID != "" {
+	if s.cache != nil && in.ConversationID != "" {
 		keys := make([]string, 0)
 		for _, userID := range in.UserIDs {
-			userConvKey := GetUserConversationKey(userID, in.ConversationID)
-			userConvIDs := GetUserConversationIDsKey(userID)
-			userPinnedIDsKey := GetUserPinnedConversationIDsKey(userID)
+			userConvKey := cachex.UserConversationKey(userID, in.ConversationID)
+			userConvIDs := cachex.UserConversationIDsKey(userID)
+			userPinnedIDsKey := cachex.UserPinnedConversationIDsKey(userID)
 			keys = append(keys, userConvKey, userConvIDs, userPinnedIDsKey)
 		}
-		s.localCache.PublishDelete(keys)
+		s.invalidate(ctx, keys)
 	}
 	return s.ConversationService.UpdateConversation(ctx, in, opts...)
 }
 
 func (s *ConversationService) UpdateConversationsByUser(ctx context.Context, in *pbconv.UpdateConversationsByUserReq, opts ...grpc.CallOption) (*pbconv.UpdateConversationsByUserResp, error) {
-	if s.localCache != nil && in.UserID != "" {
-		key := GetUserConversationIDsKey(in.UserID)
-		s.localCache.PublishDelete([]string{key})
+	if s.cache != nil && in.UserID != "" {
+		key := cachex.UserConversationIDsKey(in.UserID)
+		s.invalidate(ctx, []string{key})
 	}
 	return s.ConversationService.UpdateConversationsByUser(ctx, in, opts...)
 }
 
 func (s *ConversationService) DeleteConversations(ctx context.Context, in *pbconv.DeleteConversationsReq, opts ...grpc.CallOption) (*pbconv.DeleteConversationsResp, error) {
-	if s.localCache != nil && in.OwnerUserID != "" {
+	if s.cache != nil && in.OwnerUserID != "" {
 		keys := make([]string, 0)
 		for _, convID := range in.ConversationIDs {
-			userConvKey := GetUserConversationKey(in.OwnerUserID, convID)
+			userConvKey := cachex.UserConversationKey(in.OwnerUserID, convID)
 			keys = append(keys, userConvKey)
 		}
-		userConvIDsKey := GetUserConversationIDsKey(in.OwnerUserID)
-		userPinnedIDsKey := GetUserPinnedConversationIDsKey(in.OwnerUserID)
+		userConvIDsKey := cachex.UserConversationIDsKey(in.OwnerUserID)
+		userPinnedIDsKey := cachex.UserPinnedConversationIDsKey(in.OwnerUserID)
 		keys = append(keys, userConvIDsKey, userPinnedIDsKey)
-		s.localCache.PublishDelete(keys)
+		s.invalidate(ctx, keys)
 	}
 	return s.ConversationService.DeleteConversations(ctx, in, opts...)
 }
 
 // 获取置顶会话ID列表
 func (s *ConversationService) GetPinnedConversationIDs(ctx context.Context, in *pbconv.GetPinnedConversationIDsReq, opts ...grpc.CallOption) (*pbconv.GetPinnedConversationIDsResp, error) {
-	if s.localCache == nil {
+	if s.cache == nil {
 		return s.ConversationService.GetPinnedConversationIDs(ctx, in, opts...)
 	}
-	key := GetUserPinnedConversationIDsKey(in.UserID)
-	pinnedIDs, err := s.localCache.Take(key, func() (any, error) {
+	key := cachex.UserPinnedConversationIDsKey(in.UserID)
+	pinnedIDs, err := s.cache.Take(ctx, cachex.MethodConversationGetPinnedConversationIDs, key, cachex.EntityConversation, func() (any, error) {
 		resp, err := s.ConversationService.GetPinnedConversationIDs(ctx, in, opts...)
 		if err != nil {
 			return nil, err

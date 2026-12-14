@@ -2,6 +2,7 @@ package svc
 
 import (
 	"github.com/PaperMan11/goim/im-api/internal/config"
+	"github.com/PaperMan11/goim/pkg/cachex"
 	"github.com/PaperMan11/goim/pkg/localcache"
 	authserviceCache "github.com/PaperMan11/goim/pkg/rpccache/authservice"
 	convServiceCache "github.com/PaperMan11/goim/pkg/rpccache/conversationservice"
@@ -102,13 +103,14 @@ func NewServiceContext(c config.Config) *ServiceContext {
 	redisCli := sredis.MustNewRedis(c.Redis)
 	localCache := localcache.MustNewLocalCache(c.LocalCacheConf, redisCli)
 	localCache.Start()
+	cx := cachex.New(localCache, redisCli, c.Cachex)
 
-	userServiceWrapperCache = userServiceCache.NewUserServiceWrapperCache(userService, localCache, c.UserRpc.EnableCache)
-	convServiceWrapperCache = convServiceCache.NewConversationServiceWrapperCache(convService, localCache, c.ConvRpc.EnableCache)
-	relationServiceWrapperCache = relationServiceCache.NewRelationServiceWrapperCache(relationService, localCache, c.RelationRpc.EnableCache)
-	groupServiceWrapperCache = groupServiceCache.NewGroupServiceWrapperCache(groupService, localCache, c.GroupRpc.EnableCache)
-	msgServiceWrapperCache = msgServiceCache.NewMsgServiceWrapperCache(msgService, localCache, c.MsgRpc.EnableCache)
-	authServiceWrapperCache = authserviceCache.NewAuthServiceWrapperCache(authService, localCache, c.AuthRpc.EnableCache)
+	userServiceWrapperCache = userServiceCache.NewUserServiceWrapperCache(userService, cx, c.UserRpc.EnableCache)
+	convServiceWrapperCache = convServiceCache.NewConversationServiceWrapperCache(convService, cx, c.ConvRpc.EnableCache)
+	relationServiceWrapperCache = relationServiceCache.NewRelationServiceWrapperCache(relationService, cx, c.RelationRpc.EnableCache)
+	groupServiceWrapperCache = groupServiceCache.NewGroupServiceWrapperCache(groupService, cx, c.GroupRpc.EnableCache)
+	msgServiceWrapperCache = msgServiceCache.NewMsgServiceWrapperCache(msgService, cx, c.MsgRpc.EnableCache)
+	authServiceWrapperCache = authserviceCache.NewAuthServiceWrapperCache(authService, cx, c.AuthRpc.EnableCache)
 	// authVerifier := authverify.NewAuthVerify(userServiceWrapperCache)
 
 	return &ServiceContext{

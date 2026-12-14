@@ -138,7 +138,7 @@ func TestLocalCache_HandleEvent(t *testing.T) {
 
 	keysToDelete := []string{key1, key3}
 	payload, _ := json.Marshal(keysToDelete)
-	cache.handleEvent(string(payload))
+	cache.handleEvent(cache.cfg.Topic, string(payload))
 
 	_, ok = cache.Get(key1)
 	assert.False(t, ok)
@@ -164,7 +164,7 @@ func TestLocalCache_HandleEvent_InvalidPayload(t *testing.T) {
 	}
 
 	for _, payload := range invalidPayloads {
-		cache.handleEvent(payload)
+		cache.handleEvent(cache.cfg.Topic, payload)
 	}
 
 	_, ok := cache.Get(key)
@@ -178,7 +178,7 @@ func TestLocalCache_HandleEvent_EmptyArray(t *testing.T) {
 	cache.Set(key, "value")
 
 	payload, _ := json.Marshal([]string{})
-	cache.handleEvent(string(payload))
+	cache.handleEvent(cache.cfg.Topic, string(payload))
 
 	_, ok := cache.Get(key)
 	assert.True(t, ok)
@@ -237,7 +237,7 @@ func TestLocalCache_Publish_NoRedis(t *testing.T) {
 	cache.Set(key1, "value1")
 	cache.Set(key2, "value2")
 
-	err := cache.PublishDelete([]string{key1})
+	err := cache.PublishEvent(EntityUser, []string{key1})
 	assert.NoError(t, err)
 
 	_, ok := cache.Get(key1)
@@ -267,7 +267,7 @@ func TestLocalCache_Publish_WithRedis(t *testing.T) {
 
 	time.Sleep(200 * time.Millisecond)
 
-	err := cache1.PublishDelete([]string{key1})
+	err := cache1.PublishEvent(EntityUser, []string{key1})
 	assert.NoError(t, err)
 
 	time.Sleep(200 * time.Millisecond)
@@ -289,7 +289,7 @@ func TestLocalCache_Publish_EmptyKeys(t *testing.T) {
 	key := "test-key-empty-publish"
 	cache.Set(key, "value")
 
-	err := cache.PublishDelete([]string{})
+	err := cache.PublishEvent(EntityUser, nil)
 	assert.NoError(t, err)
 
 	_, ok := cache.Get(key)

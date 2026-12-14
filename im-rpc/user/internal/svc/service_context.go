@@ -4,6 +4,7 @@ import (
 	"github.com/PaperMan11/goim/im-rpc/user/internal/config"
 	"github.com/PaperMan11/goim/im-rpc/user/internal/notification"
 	"github.com/PaperMan11/goim/pkg/authverify"
+	"github.com/PaperMan11/goim/pkg/cachex"
 	_ "github.com/PaperMan11/goim/pkg/lb/iphash"
 	"github.com/PaperMan11/goim/pkg/localcache"
 	userServiceCache "github.com/PaperMan11/goim/pkg/rpccache/userservice"
@@ -65,6 +66,7 @@ func NewServiceContext(c config.Config) *ServiceContext {
 }
 
 func (sc *ServiceContext) initRpcClient() {
+	cx := cachex.New(sc.LocalCache, sc.RedisCli, sc.Config.Cachex)
 	clientOpts := []zrpc.ClientOption{
 		zrpc.WithDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())),
 		// zrpc.WithDialOption(grpc.WithDefaultServiceConfig(`{"loadBalancingConfig": [{"round_robin":{}}]}`)),
@@ -86,7 +88,7 @@ func (sc *ServiceContext) initRpcClient() {
 		msgService = msgservice.NewMsgService(rpcclient.MustNewClient(sc.Config.MsgRpc.RpcClientConf, clientOpts...))
 	}
 
-	sc.UserService = userServiceCache.NewUserServiceWrapperCache(userService, sc.LocalCache, sc.Config.UserRpc.EnableCache)
+	sc.UserService = userServiceCache.NewUserServiceWrapperCache(userService, cx, sc.Config.UserRpc.EnableCache)
 
 	// auth verifier
 	sc.AuthVerifier = authverify.NewAuthVerify(sc.UserService)

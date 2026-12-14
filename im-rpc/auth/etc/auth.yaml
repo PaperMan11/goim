@@ -1,4 +1,4 @@
-Name: auth.rpc
+﻿Name: auth.rpc
 ListenOn: 0.0.0.0:18010
 Mode: pro
 Etcd:
@@ -28,7 +28,11 @@ LocalCacheConf:
   Expire: 5m
   Limit: 1000
   Name: auth-cache
-  Topic: auth-cache-topic
+  Topic: "goim:rpccache"
+
+Cachex:
+  Enabled: true
+  DefaultTTL: 5m
 
 UserRpc:
   Etcd:
@@ -36,7 +40,7 @@ UserRpc:
       - 127.0.0.1:2379
     Key: user.rpc
   Stub: false
-  EnableCache: false
+  EnableCache: true
 
 MsgGatewayRpc:
   Etcd:
@@ -44,7 +48,7 @@ MsgGatewayRpc:
       - 127.0.0.1:2379
     Key: msggateway.rpc
   Stub: false
-  EnableCache: false
+  EnableCache: true
 
 LoginStrategy:
   # 多端登录策略

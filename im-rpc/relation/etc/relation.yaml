@@ -1,4 +1,4 @@
-Name: relation.rpc
+﻿Name: relation.rpc
 ListenOn: 0.0.0.0:18050
 Mode: pro
 Etcd:
@@ -28,7 +28,11 @@ LocalCacheConf:
   Expire: 5m
   Limit: 1000
   Name: relation-cache
-  Topic: relation-cache-topic
+  Topic: "goim:rpccache"
+
+Cachex:
+  Enabled: true
+  DefaultTTL: 5m
 
 Mongo:
   Uri: mongodb://root:123456@127.0.0.1:27017/?authSource=admin
@@ -41,7 +45,7 @@ UserRpc:
       - 192.168.241.128:2379
     Key: user.rpc
   Stub: false
-  EnableCache: false
+  EnableCache: true
   
 MsgRpc:
   Etcd:
@@ -49,5 +53,5 @@ MsgRpc:
       - 192.168.241.128:2379
     Key: msg.rpc
   Stub: false
-  EnableCache: false
+  EnableCache: true
   

@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 
-	"github.com/PaperMan11/goim/pkg/localcache"
+	"github.com/PaperMan11/goim/pkg/cachex"
 	pbgroup "github.com/PaperMan11/goim/pkg/protocol/group"
 	"github.com/PaperMan11/goim/pkg/protocol/sdkws"
 	"github.com/PaperMan11/goim/pkg/rpcclient/groupservice"
@@ -20,51 +20,51 @@ type GroupServiceWrapperCache interface {
 
 type GroupService struct {
 	groupservice.GroupService
-	localCache localcache.LocalCache
+	cache cachex.Cache
 }
 
-func NewGroupServiceWrapperCache(groupService groupservice.GroupService, cache localcache.LocalCache, enableCache bool) GroupServiceWrapperCache {
-	if !enableCache {
+func NewGroupServiceWrapperCache(groupService groupservice.GroupService, cache cachex.Cache, enableCache bool) GroupServiceWrapperCache {
+	if !enableCache || cache == nil {
 		return &GroupService{
 			GroupService: groupService,
-			localCache:   nil,
+			cache:        nil,
 		}
-	} else {
-		return &GroupService{
-			GroupService: groupService,
-			localCache:   cache,
-		}
+	}
+	return &GroupService{
+		GroupService: groupService,
+		cache:        cache,
 	}
 }
 
 // 删除指定群组信息缓存
-func (s *GroupService) deleteGroupInfoCache(_ context.Context, groupIDs []string) {
-	if s.localCache != nil {
-		keys := make([]string, 0, len(groupIDs))
-		for _, groupID := range groupIDs {
-			key := GetGroupInfoKey(groupID)
-			keys = append(keys, key)
-		}
-		s.localCache.PublishDelete(keys)
+func (s *GroupService) deleteGroupInfoCache(ctx context.Context, groupIDs []string) {
+	if s.cache == nil {
+		return
 	}
+	keys := make([]string, 0, len(groupIDs))
+	for _, groupID := range groupIDs {
+		keys = append(keys, cachex.GroupInfoKey(groupID))
+	}
+	s.cache.Invalidate(ctx, cachex.EntityGroup, keys)
 }
 
-func (s *GroupService) deleteGroupMemberInfoCache(_ context.Context, groupID string, userIDs []string) {
-	if s.localCache != nil {
-		keys := make([]string, 0, len(userIDs))
-		for _, userID := range userIDs {
-			key := GetGroupMemberFullInfoKey(groupID, userID)
-			keys = append(keys, key)
-		}
-		s.localCache.PublishDelete(keys)
+func (s *GroupService) deleteGroupMemberInfoCache(ctx context.Context, groupID string, userIDs []string) {
+	if s.cache == nil {
+		return
 	}
+	keys := make([]string, 0, len(userIDs))
+	for _, userID := range userIDs {
+		keys = append(keys, cachex.GroupMemberKey(groupID, userID))
+	}
+	s.cache.Invalidate(ctx, cachex.EntityGroup, keys)
 }
 
-func (s *GroupService) deleteGroupMemberIDsCache(_ context.Context, groupID string) {
-	if s.localCache != nil {
-		key := GetGroupMemberIDsKey(groupID)
-		s.localCache.PublishDelete([]string{key})
+func (s *GroupService) deleteGroupMemberIDsCache(ctx context.Context, groupID string) {
+	if s.cache == nil {
+		return
 	}
+	key := cachex.GroupMemberIDsKey(groupID)
+	s.cache.Invalidate(ctx, cachex.EntityGroup, []string{key})
 }
 
 // 获取指定群组信息
@@ -82,11 +82,11 @@ func (s *GroupService) GetGroupInfo(ctx context.Context, groupID string) (*sdkws
 		return resp.GroupInfos[0], nil
 	}
 
-	if s.localCache == nil {
+	if s.cache == nil {
 		return fetch()
 	}
-	key := GetGroupInfoKey(groupID)
-	groupInfo, err := s.localCache.Take(key, func() (any, error) {
+	key := cachex.GroupInfoKey(groupID)
+	groupInfo, err := s.cache.Take(ctx, cachex.MethodGroupGetGroupInfo, key, cachex.EntityGroup, func() (any, error) {
 		return fetch()
 	})
 	if err != nil {
@@ -97,25 +97,19 @@ func (s *GroupService) GetGroupInfo(ctx context.Context, groupID string) (*sdkws
 
 // 设置群组信息
 func (s *GroupService) SetGroupInfo(ctx context.Context, in *pbgroup.SetGroupInfoReq, opts ...grpc.CallOption) (*pbgroup.SetGroupInfoResp, error) {
-	if s.localCache != nil {
-		s.deleteGroupInfoCache(ctx, []string{in.GroupInfoForSet.GroupID})
-	}
+	s.deleteGroupInfoCache(ctx, []string{in.GroupInfoForSet.GroupID})
 	return s.GroupService.SetGroupInfo(ctx, in, opts...)
 }
 
 // 设置群组信息(扩展)
 func (s *GroupService) SetGroupInfoEx(ctx context.Context, in *pbgroup.SetGroupInfoExReq, opts ...grpc.CallOption) (*pbgroup.SetGroupInfoExResp, error) {
-	if s.localCache != nil {
-		s.deleteGroupInfoCache(ctx, []string{in.GroupID})
-	}
+	s.deleteGroupInfoCache(ctx, []string{in.GroupID})
 	return s.GroupService.SetGroupInfoEx(ctx, in, opts...)
 }
 
 // 转让群主
 func (s *GroupService) TransferGroupOwner(ctx context.Context, in *pbgroup.TransferGroupOwnerReq, opts ...grpc.CallOption) (*pbgroup.TransferGroupOwnerResp, error) {
-	if s.localCache != nil {
-		s.deleteGroupInfoCache(ctx, []string{in.GroupID})
-	}
+	s.deleteGroupInfoCache(ctx, []string{in.GroupID})
 	return s.GroupService.TransferGroupOwner(ctx, in, opts...)
 }
 
@@ -131,11 +125,11 @@ func (s *GroupService) getGroupMember(ctx context.Context, groupID string, userI
 		}
 		return resp.Member, nil
 	}
-	if s.localCache == nil {
+	if s.cache == nil {
 		return fetch()
 	}
-	key := GetGroupMemberFullInfoKey(groupID, userID)
-	members, err := s.localCache.Take(key, func() (any, error) {
+	key := cachex.GroupMemberKey(groupID, userID)
+	members, err := s.cache.Take(ctx, cachex.MethodGroupGetGroupMemberFullInfo, key, cachex.EntityGroup, func() (any, error) {
 		return fetch()
 	})
 	if err != nil {
@@ -162,19 +156,15 @@ func (s *GroupService) GetGroupMembersFullInfo(ctx context.Context, groupID stri
 
 // 退出群组
 func (s *GroupService) QuitGroup(ctx context.Context, in *pbgroup.QuitGroupReq, opts ...grpc.CallOption) (*pbgroup.QuitGroupResp, error) {
-	if s.localCache != nil {
-		s.deleteGroupMemberInfoCache(ctx, in.GroupID, []string{in.UserID})
-		s.deleteGroupMemberIDsCache(ctx, in.GroupID)
-	}
+	s.deleteGroupMemberInfoCache(ctx, in.GroupID, []string{in.UserID})
+	s.deleteGroupMemberIDsCache(ctx, in.GroupID)
 	return s.GroupService.QuitGroup(ctx, in, opts...)
 }
 
 // 踢出群成员
 func (s *GroupService) KickGroupMember(ctx context.Context, in *pbgroup.KickGroupMemberReq, opts ...grpc.CallOption) (*pbgroup.KickGroupMemberResp, error) {
-	if s.localCache != nil {
-		s.deleteGroupMemberInfoCache(ctx, in.GroupID, in.KickedUserIDs)
-		s.deleteGroupMemberIDsCache(ctx, in.GroupID)
-	}
+	s.deleteGroupMemberInfoCache(ctx, in.GroupID, in.KickedUserIDs)
+	s.deleteGroupMemberIDsCache(ctx, in.GroupID)
 	return s.GroupService.KickGroupMember(ctx, in, opts...)
 }
 
@@ -187,11 +177,11 @@ func (s *GroupService) GetGroupMemberUserIDs(ctx context.Context, in *pbgroup.Ge
 		}
 		return resp, nil
 	}
-	if s.localCache == nil {
+	if s.cache == nil {
 		return fetch()
 	}
-	key := GetGroupMemberIDsKey(in.GroupID)
-	members, err := s.localCache.Take(key, func() (any, error) {
+	key := cachex.GroupMemberIDsKey(in.GroupID)
+	members, err := s.cache.Take(ctx, cachex.MethodGroupGetGroupMemberUserIDs, key, cachex.EntityGroup, func() (any, error) {
 		return fetch()
 	})
 	if err != nil {

@@ -3,6 +3,7 @@ package svc
 import (
 	"github.com/PaperMan11/goim/im-rpc/auth/internal/config"
 	"github.com/PaperMan11/goim/pkg/authverify"
+	"github.com/PaperMan11/goim/pkg/cachex"
 	_ "github.com/PaperMan11/goim/pkg/lb/iphash"
 	"github.com/PaperMan11/goim/pkg/localcache"
 	userServiceCache "github.com/PaperMan11/goim/pkg/rpccache/userservice"
@@ -56,7 +57,7 @@ func NewServiceContext(c config.Config) *ServiceContext {
 		userServiceWrapperCache userServiceCache.UserServiceWrapperCache
 	)
 	userService = userservice.NewUserService(userClient)
-	userServiceWrapperCache = userServiceCache.NewUserServiceWrapperCache(userService, localCache, c.UserRpc.EnableCache)
+	userServiceWrapperCache = userServiceCache.NewUserServiceWrapperCache(userService, cachex.New(localCache, redisCli, c.Cachex), c.UserRpc.EnableCache)
 
 	return &ServiceContext{
 		Config:            c,

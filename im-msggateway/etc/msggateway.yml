@@ -1,4 +1,4 @@
-Name: im-msggateway
+﻿Name: im-msggateway
 Mode: pro
 ListenOn: 0.0.0.0:60001
 Etcd:
@@ -36,7 +36,11 @@ LocalCacheConf:
   Expire: 5m
   Limit: 1000
   Name: msggateway-cache
-  Topic: msggateway-topic
+  Topic: "goim:rpccache"
+
+Cachex:
+  Enabled: true
+  DefaultTTL: 5m
 
 Redis:
   Host: 127.0.0.1:6379
@@ -54,7 +58,7 @@ AuthRpc:
       - 192.168.241.128:2379
     Key: auth.rpc
   Stub: false
-  EnableCache: false
+  EnableCache: true
 
 UserRpc:
   Etcd:
@@ -62,7 +66,7 @@ UserRpc:
       - 192.168.241.128:2379
     Key: user.rpc
   Stub: false
-  EnableCache: false
+  EnableCache: true
 
 MsgRpc:
   Etcd:
@@ -70,7 +74,7 @@ MsgRpc:
       - 192.168.241.128:2379
     Key: msg.rpc
   Stub: false
-  EnableCache: false
+  EnableCache: true
 
 PushRpc:
   Etcd:
@@ -78,4 +82,4 @@ PushRpc:
       - 192.168.241.128:2379
     Key: push.rpc
   Stub: false
-  EnableCache: false
+  EnableCache: true

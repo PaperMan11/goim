@@ -1,4 +1,4 @@
-Name: msg.rpc
+﻿Name: msg.rpc
 ListenOn: 0.0.0.0:18040
 Mode: pro
 Etcd:
@@ -28,7 +28,11 @@ LocalCacheConf:
   Expire: 5m
   Limit: 1000
   Name: msg-cache
-  Topic: msg-cache-topic
+  Topic: "goim:rpccache"
+
+Cachex:
+  Enabled: true
+  DefaultTTL: 5m
 
 Mongo:
   Uri: mongodb://root:123456@127.0.0.1:27017/?authSource=admin
@@ -63,7 +67,7 @@ UserRpc:
       - 127.0.0.1:2379
     Key: user.rpc
   Stub: false
-  EnableCache: false
+  EnableCache: true
 
 ConvRpc:
   Etcd:
@@ -71,7 +75,7 @@ ConvRpc:
       - 127.0.0.1:2379
     Key: conversation.rpc
   Stub: false
-  EnableCache: false
+  EnableCache: true
 
 RelationRpc:
   Etcd:
@@ -79,7 +83,7 @@ RelationRpc:
       - 127.0.0.1:2379
     Key: relation.rpc
   Stub: false
-  EnableCache: false
+  EnableCache: true
 
 GroupRpc:
   Etcd:
@@ -87,7 +91,7 @@ GroupRpc:
       - 127.0.0.1:2379
     Key: group.rpc
   Stub: false
-  EnableCache: false
+  EnableCache: true
 
 MsgRpc:
   Etcd:
@@ -95,4 +99,4 @@ MsgRpc:
       - 127.0.0.1:2379
     Key: msg.rpc
   Stub: false
-  EnableCache: false
+  EnableCache: true

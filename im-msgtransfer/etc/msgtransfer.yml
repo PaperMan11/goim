@@ -1,4 +1,4 @@
-Name: im-msgtransfer
+﻿Name: im-msgtransfer
 Mode: pro
 Log:
   ServiceName: im-msgtransfer
@@ -62,7 +62,7 @@ LocalCacheConf:
   Expire: 5m
   Limit: 1000
   Name: msgtransfer-cache
-  Topic: msgtransfer-topic
+  Topic: "goim:rpccache"
 
 Mongo:
   Uri: mongodb://root:123456@127.0.0.1:27017/?authSource=admin
@@ -75,4 +75,4 @@ MsgRpc:
       - 127.0.0.1:2379
     Key: msg.rpc
   Stub: false
-  EnableCache: false
+  EnableCache: true

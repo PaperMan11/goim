@@ -1,6 +1,7 @@
 package internal
 
 import (
+	"github.com/PaperMan11/goim/pkg/cachex"
 	"github.com/PaperMan11/goim/pkg/localcache"
 	"github.com/PaperMan11/goim/pkg/loginstrategy"
 	"github.com/PaperMan11/goim/pkg/rpcclient"
@@ -20,6 +21,7 @@ type MsgGatewayConfig struct {
 type HubServerConf struct {
 	zrpc.RpcServerConf
 	LocalCacheConf localcache.CacheConfig
+	Cachex         cachex.Config
 	Mongo          storagemongo.MongoConf
 }
 
