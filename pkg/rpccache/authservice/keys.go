@@ -1,9 +1,13 @@
 package authservice
 
-import "fmt"
+import (
+	"fmt"
+
+	sredis "github.com/PaperMan11/goim/pkg/storage/redis"
+)
 
 const (
-	UserTokensKey = "user_tokens:"
+	UserTokensKey = sredis.KeyPrefix + "user_tokens:"
 )
 
 func GetUserTokensKey(userID string, platformID int32) string {

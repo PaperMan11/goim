@@ -32,9 +32,9 @@ func (m *cachedMsgModel) jitterTTL(baseSeconds int) int {
 }
 
 func (m *cachedMsgModel) msgSeqCacheKeys(convID string, seqs []int64) []string {
-	keys := make([]string, 0, len(seqs)+2)
+	keys := make([]string, 0, len(seqs)*2)
 	for _, seq := range seqs {
-		keys = append(keys, GetMsgBySeqKey(convID, seq))
+		keys = append(keys, GetMsgBySeqKey(convID, seq), GetMsgInfoBySeqKey(convID, seq))
 	}
 	return keys
 }
@@ -44,12 +44,13 @@ func (m *cachedMsgModel) Insert(ctx context.Context, conversationID string, msg 
 	if err != nil {
 		return err
 	}
-	sredis.CacheDelDouble(ctx, m.redis,
-		GetMsgBySeqKey(conversationID, msg.Seq),
+	delKeys := m.msgSeqCacheKeys(conversationID, []int64{msg.Seq})
+	delKeys = append(delKeys,
 		GetMsgLatestKey(conversationID),
 		GetMsgMaxSeqKey(conversationID),
 		GetMsgMinSeqKey(conversationID),
 	)
+	sredis.CacheDelDouble(ctx, m.redis, delKeys...)
 	return nil
 }
 
@@ -58,16 +59,17 @@ func (m *cachedMsgModel) BatchInsert(ctx context.Context, conversationID string,
 	if err != nil {
 		return err
 	}
+	seqs := make([]int64, 0, len(msgs))
 	for _, msg := range msgs {
-		sredis.CacheDelDouble(ctx, m.redis,
-			GetMsgBySeqKey(conversationID, msg.Seq),
-		)
+		seqs = append(seqs, msg.Seq)
 	}
-	sredis.CacheDelDouble(ctx, m.redis,
+	delKeys := m.msgSeqCacheKeys(conversationID, seqs)
+	delKeys = append(delKeys,
 		GetMsgLatestKey(conversationID),
 		GetMsgMaxSeqKey(conversationID),
 		GetMsgMinSeqKey(conversationID),
 	)
+	sredis.CacheDelDouble(ctx, m.redis, delKeys...)
 	return nil
 }
 
@@ -76,10 +78,9 @@ func (m *cachedMsgModel) UpdateRevoke(ctx context.Context, conversationID string
 	if err != nil {
 		return err
 	}
-	sredis.CacheDelDouble(ctx, m.redis,
-		GetMsgBySeqKey(conversationID, seq),
-		GetMsgLatestKey(conversationID),
-	)
+	delKeys := m.msgSeqCacheKeys(conversationID, []int64{seq})
+	delKeys = append(delKeys, GetMsgLatestKey(conversationID))
+	sredis.CacheDelDouble(ctx, m.redis, delKeys...)
 	return nil
 }
 
@@ -195,6 +196,67 @@ func (m *cachedMsgModel) FindBySeq(ctx context.Context, conversationID string, s
 		return nil, ErrMsgNotFound
 	}
 	return v.(*model.MsgDataModel), nil
+}
+
+func (m *cachedMsgModel) FindInfoBySeq(ctx context.Context, conversationID string, seq int64) (*model.MsgInfoModel, error) {
+	if m.redis == nil {
+		return m.MsgModel.FindInfoBySeq(ctx, conversationID, seq)
+	}
+
+	var info model.MsgInfoModel
+	key := GetMsgInfoBySeqKey(conversationID, seq)
+	found, err := sredis.CacheGet(ctx, m.redis, key, &info)
+	if err != nil {
+		return nil, err
+	}
+	if found {
+		if info.Msg == nil {
+			return nil, ErrMsgNotFound
+		}
+		return &info, nil
+	}
+
+	sfKey := sfKeyPrefixMsgSeq + "info:" + conversationID + ":" + convert.ToString(seq)
+	v, err := m.barrier.Do(sfKey, func() (any, error) {
+		var innerInfo model.MsgInfoModel
+		found2, err2 := sredis.CacheGet(ctx, m.redis, key, &innerInfo)
+		if err2 != nil {
+			return nil, err2
+		}
+		if found2 {
+			if innerInfo.Msg == nil {
+				return nil, ErrMsgNotFound
+			}
+			return &innerInfo, nil
+		}
+
+		dbInfo, err2 := m.MsgModel.FindInfoBySeq(ctx, conversationID, seq)
+		if err2 != nil {
+			if errors.Is(err2, ErrMsgNotFound) {
+				_, _ = sredis.CacheSetCAS(ctx, m.redis, key, nil, 0, m.jitterTTL(msgNilExpireSeconds))
+			}
+			return nil, err2
+		}
+		var version int64
+		if dbInfo.Msg != nil {
+			version = dbInfo.Msg.SendTime
+		}
+		if version <= 0 {
+			version = timex.UnixMilli()
+		}
+		_, _ = sredis.CacheSetCAS(ctx, m.redis, key, dbInfo, version, m.jitterTTL(msgDefaultExpireSeconds))
+		return dbInfo, nil
+	})
+	if err != nil {
+		if errors.Is(err, ErrMsgNotFound) {
+			return nil, ErrMsgNotFound
+		}
+		return nil, err
+	}
+	if v == nil {
+		return nil, ErrMsgNotFound
+	}
+	return v.(*model.MsgInfoModel), nil
 }
 
 func (m *cachedMsgModel) FindLatestMsg(ctx context.Context, conversationID string) (*model.MsgDataModel, error) {

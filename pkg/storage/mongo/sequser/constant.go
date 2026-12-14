@@ -1,9 +1,13 @@
 package sequser
 
-import "fmt"
+import (
+	"fmt"
+
+	sredis "github.com/PaperMan11/goim/pkg/storage/redis"
+)
 
 const (
-	KeySeqUser = "mongo:sequser:%s:%s"
+	KeySeqUser = sredis.KeyPrefix + "mongo:sequser:%s:%s"
 )
 
 func GetSeqUserKey(userID string, conversationID string) string {
@@ -18,5 +22,6 @@ const (
 )
 
 var (
-	sfKeyPrefixSeqUser = "uq:su:"
+	sfKeyPrefixSeqUser      = "uq:su:"
+	sfKeyPrefixSeqUserBatch = "uq:sb:"
 )

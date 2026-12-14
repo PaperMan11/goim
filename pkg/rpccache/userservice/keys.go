@@ -1,12 +1,16 @@
 package userservice
 
-import "fmt"
+import (
+	"fmt"
+
+	sredis "github.com/PaperMan11/goim/pkg/storage/redis"
+)
 
 const (
-	KeyIMAdmin     = "auth:im_admin:%s"
-	KeyValidUser   = "auth:valid_user:%s"
-	KeyUserInfo    = "auth:user_info:%s"
-	KeyUserRecvOpt = "auth:user_recv_opt:%s"
+	KeyIMAdmin     = sredis.KeyPrefix + "auth:im_admin:%s"
+	KeyValidUser   = sredis.KeyPrefix + "auth:valid_user:%s"
+	KeyUserInfo    = sredis.KeyPrefix + "auth:user_info:%s"
+	KeyUserRecvOpt = sredis.KeyPrefix + "auth:user_recv_opt:%s"
 )
 
 func GetValidUserKey(userID string) string {

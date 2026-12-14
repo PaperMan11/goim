@@ -1,11 +1,15 @@
 package friend
 
-import "fmt"
+import (
+	"fmt"
+
+	sredis "github.com/PaperMan11/goim/pkg/storage/redis"
+)
 
 const (
-	KeyFriendInfo   = "mongo:friend:info:%s:%s"
-	KeyBlackInfo    = "mongo:friend:black:%s:%s"
-	KeyFriendExists = "mongo:friend:exists:%s:%s"
+	KeyFriendInfo   = sredis.KeyPrefix + "mongo:friend:info:%s:%s"
+	KeyBlackInfo    = sredis.KeyPrefix + "mongo:friend:black:%s:%s"
+	KeyFriendExists = sredis.KeyPrefix + "mongo:friend:exists:%s:%s"
 )
 
 func GetFriendInfoKey(ownerUserID, friendUserID string) string {

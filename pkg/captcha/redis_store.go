@@ -2,11 +2,12 @@ package captcha
 
 import (
 	"github.com/mojocn/base64Captcha"
+	sredis "github.com/PaperMan11/goim/pkg/storage/redis"
 	"github.com/zeromicro/go-zero/core/stores/redis"
 )
 
 const (
-	RedisPrefix = "captcha:"
+	RedisPrefix = sredis.KeyPrefix + "captcha:"
 	RedisExpire = 60
 )
 

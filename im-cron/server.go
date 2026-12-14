@@ -105,7 +105,7 @@ func (s *CronServer) registerClearUserMessageJob() {
 	// "@every 1h"
 	// "@daily"
 	s.cron.AddFunc("@daily", func() {
-		s.locker.ExecWithLock(context.Background(), "cron:clear-user-message", func() error {
+		s.locker.ExecWithLock(context.Background(), sredis.Key("cron:clear-user-message"), func() error {
 			s.ClearUserMessage()
 			return nil
 		})
@@ -118,7 +118,7 @@ func (s *CronServer) registerDeleteMessageJob() {
 		return
 	}
 	s.cron.AddFunc("@daily", func() {
-		s.locker.ExecWithLock(context.Background(), "cron:delete-message", func() error {
+		s.locker.ExecWithLock(context.Background(), sredis.Key("cron:delete-message"), func() error {
 			s.DeleteMessage()
 			return nil
 		})
@@ -134,7 +134,7 @@ func (s *CronServer) registerDestructMsgJob() {
 	}
 	spec := fmt.Sprintf("@every %ds", interval)
 	if _, err := s.cron.AddFunc(spec, func() {
-		s.locker.ExecWithLock(context.Background(), "cron:destruct-message", func() error {
+		s.locker.ExecWithLock(context.Background(), sredis.Key("cron:destruct-message"), func() error {
 			s.ClearDestructMsg()
 			return nil
 		})
@@ -159,7 +159,7 @@ func (s *CronServer) registerOnlineReconcileJob() {
 	}
 	spec := fmt.Sprintf("@every %ds", interval)
 	if _, err := s.cron.AddFunc(spec, func() {
-		s.locker.ExecWithLock(context.Background(), "cron:reconcile-online-users", func() error {
+		s.locker.ExecWithLock(context.Background(), sredis.Key("cron:reconcile-online-users"), func() error {
 			s.ReconcileOnlineUsers()
 			return nil
 		})
@@ -184,7 +184,7 @@ func (s *CronServer) registerStaleStatusSweepJob() {
 	}
 	spec := fmt.Sprintf("@every %ds", interval)
 	if _, err := s.cron.AddFunc(spec, func() {
-		s.locker.ExecWithLock(context.Background(), "cron:mark-stale-users-offline", func() error {
+		s.locker.ExecWithLock(context.Background(), sredis.Key("cron:mark-stale-users-offline"), func() error {
 			s.MarkStaleUsersOffline()
 			return nil
 		})
@@ -203,7 +203,7 @@ func (s *CronServer) registerTokenCleanupJob() {
 	}
 	spec := fmt.Sprintf("@every %ds", interval)
 	if _, err := s.cron.AddFunc(spec, func() {
-		s.locker.ExecWithLock(context.Background(), "cron:clean-expired-tokens", func() error {
+		s.locker.ExecWithLock(context.Background(), sredis.Key("cron:clean-expired-tokens"), func() error {
 			s.CleanExpiredTokens()
 			return nil
 		})

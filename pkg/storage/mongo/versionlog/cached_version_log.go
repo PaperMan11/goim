@@ -119,6 +119,59 @@ func (m *cachedVersionLogModel) GetVersionLog(ctx context.Context, did string) (
 	return v.(*model.VersionLog), nil
 }
 
+func (m *cachedVersionLogModel) FindChangeLog(ctx context.Context, did string, clientVersion uint, limit int) (*model.VersionLog, error) {
+	if m.redis == nil {
+		return m.VersionLogModel.FindChangeLog(ctx, did, clientVersion, limit)
+	}
+
+	// 复用 GetVersionLog 的整文档缓存，在客户端内存里完成"按 clientVersion 过滤"，
+	// 避免每个游标版本单独建缓存 key 带来的 key 爆炸与失效困难。
+	ver, err := m.GetVersionLog(ctx, did)
+	if err != nil {
+		if errors.Is(err, ErrVersionLogNotFound) {
+			return m.VersionLogModel.FindChangeLog(ctx, did, clientVersion, limit)
+		}
+		return nil, err
+	}
+
+	// 与 DB 侧 fast path 语义保持一致：首次全量同步直接返回完整日志。
+	if clientVersion == 0 && limit == 0 {
+		return ver, nil
+	}
+	return filterChangeLog(ver, clientVersion, limit), nil
+}
+
+// filterChangeLog 在内存中复刻 version_log.go FindChangeLog 聚合管道的过滤语义：
+//   - clientVersion 落在已清理水位线之前或超过当前版本 → Logs 置空（客户端走全量）
+//   - 仅保留 version > clientVersion 的条目
+//   - limit > 0 且变更数超限 → Logs 置空（全有或全无策略）
+func filterChangeLog(ver *model.VersionLog, clientVersion uint, limit int) *model.VersionLog {
+	out := &model.VersionLog{
+		ID:         ver.ID,
+		DID:        ver.DID,
+		Version:    ver.Version,
+		Deleted:    ver.Deleted,
+		LastUpdate: ver.LastUpdate,
+		Logs:       make([]model.VersionLogElem, 0, len(ver.Logs)),
+	}
+
+	if ver.Deleted >= clientVersion || clientVersion > ver.Version {
+		out.Logs = []model.VersionLogElem{}
+		return out
+	}
+
+	for _, elem := range ver.Logs {
+		if elem.Version > clientVersion {
+			out.Logs = append(out.Logs, elem)
+		}
+	}
+	if limit > 0 && len(out.Logs) > limit {
+		out.Logs = []model.VersionLogElem{}
+	}
+	out.LogLen = len(out.Logs)
+	return out
+}
+
 func (m *cachedVersionLogModel) DeleteVersionLog(ctx context.Context, did string) error {
 	err := m.VersionLogModel.DeleteVersionLog(ctx, did)
 	if err != nil {

@@ -1,18 +1,25 @@
 package conversation
 
-import "fmt"
+import (
+	"fmt"
 
-const (
-	KeyConversationInfo   = "mongo:conversation:info:%s"
-	KeyConversationLatest = "mongo:conversation:latest:%s"
+	sredis "github.com/PaperMan11/goim/pkg/storage/redis"
 )
 
-func GetConversationInfoKey(convID string) string {
-	return fmt.Sprintf(KeyConversationInfo, convID)
+// 会话缓存 key 必须包含 owner_user_id：同一个 conversationID（si_/sg_）在每个成员
+// 名下各有一份 owner 维度的记录，只用 conversationID 会让不同成员互相覆盖缓存，
+// 导致 A 写入后 B 读到自己不存在的错误结果。
+const (
+	KeyConversationInfo   = sredis.KeyPrefix + "mongo:conversation:info:%s:%s"
+	KeyConversationLatest = sredis.KeyPrefix + "mongo:conversation:latest:%s:%s"
+)
+
+func GetConversationInfoKey(ownerUserID, convID string) string {
+	return fmt.Sprintf(KeyConversationInfo, ownerUserID, convID)
 }
 
-func GetConversationLatestKey(convID string) string {
-	return fmt.Sprintf(KeyConversationLatest, convID)
+func GetConversationLatestKey(ownerUserID, convID string) string {
+	return fmt.Sprintf(KeyConversationLatest, ownerUserID, convID)
 }
 
 const (

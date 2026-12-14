@@ -361,6 +361,107 @@ func (m *cachedFriendModel) FindBlacksByOwner(ctx context.Context, owner string)
 	return m.FriendModel.FindBlacksByOwner(ctx, owner)
 }
 
+func (m *cachedFriendModel) FindBlacksByIDs(ctx context.Context, owner string, blackIDs []string) ([]*model.Black, error) {
+	if m.redis == nil {
+		return m.FriendModel.FindBlacksByIDs(ctx, owner, blackIDs)
+	}
+	if len(blackIDs) == 0 {
+		return []*model.Black{}, nil
+	}
+
+	result := make([]*model.Black, 0, len(blackIDs))
+	missIDs := make([]string, 0, len(blackIDs))
+
+	for _, bid := range blackIDs {
+		var black model.Black
+		found, err := sredis.CacheGet(ctx, m.redis, GetBlackInfoKey(owner, bid), &black)
+		if err != nil {
+			return nil, err
+		}
+		if found && black.BlackUserID != "" {
+			result = append(result, &black)
+			continue
+		}
+		missIDs = append(missIDs, bid)
+	}
+
+	if len(missIDs) == 0 {
+		return result, nil
+	}
+
+	sort.Strings(missIDs)
+	sum := sha1.Sum([]byte(owner + "," + strings.Join(missIDs, ",")))
+	sfKey := sfKeyPrefixBlackBatch + hex.EncodeToString(sum[:])
+
+	_, err := m.barrier.Do(sfKey, func() (any, error) {
+		realMiss := make([]string, 0, len(missIDs))
+		for _, bid := range missIDs {
+			var black model.Black
+			found, errLoad := sredis.CacheGet(ctx, m.redis, GetBlackInfoKey(owner, bid), &black)
+			if errLoad != nil {
+				return nil, errLoad
+			}
+			if !found {
+				realMiss = append(realMiss, bid)
+			}
+		}
+		if len(realMiss) == 0 {
+			return struct{}{}, nil
+		}
+
+		// 未命中的 ID 合并为一次批量查询，避免逐个 ID 打 DB
+		dbBlacks, errDB := m.FriendModel.FindBlacksByIDs(ctx, owner, realMiss)
+		if errDB != nil {
+			return nil, errDB
+		}
+		foundSet := make(map[string]struct{}, len(dbBlacks))
+		for _, black := range dbBlacks {
+			foundSet[black.BlackUserID] = struct{}{}
+			version := black.UpdatedAt.UnixMilli()
+			if version <= 0 {
+				version = timex.UnixMilli()
+			}
+			_, _ = sredis.CacheSetCAS(ctx, m.redis, GetBlackInfoKey(owner, black.BlackUserID), black, version, m.jitterTTL(friendDefaultExpireSeconds))
+		}
+		for _, bid := range realMiss {
+			if _, ok := foundSet[bid]; !ok {
+				_, _ = sredis.CacheSetCAS(ctx, m.redis, GetBlackInfoKey(owner, bid), nil, 0, m.jitterTTL(friendNilExpireSeconds))
+			}
+		}
+		return struct{}{}, nil
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	for _, bid := range missIDs {
+		if bid == "" {
+			continue
+		}
+		var black model.Black
+		found, err := sredis.CacheGet(ctx, m.redis, GetBlackInfoKey(owner, bid), &black)
+		if err != nil {
+			return nil, err
+		}
+		if found && black.BlackUserID != "" {
+			result = append(result, &black)
+		}
+	}
+
+	return result, nil
+}
+
 func (m *cachedFriendModel) IsBlack(ctx context.Context, owner, targetUserID string) (bool, error) {
-	return m.FriendModel.IsBlack(ctx, owner, targetUserID)
+	if m.redis == nil {
+		return m.FriendModel.IsBlack(ctx, owner, targetUserID)
+	}
+	// 复用单条黑名单缓存（含 404 空值标记），避免消息发送链路上每次 CountDocuments。
+	_, err := m.FindBlack(ctx, owner, targetUserID)
+	if err != nil {
+		if errors.Is(err, ErrBlackNotFound) {
+			return false, nil
+		}
+		return false, err
+	}
+	return true, nil
 }

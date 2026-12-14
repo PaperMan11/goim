@@ -1,9 +1,13 @@
 package seqconversation
 
-import "fmt"
+import (
+	"fmt"
+
+	sredis "github.com/PaperMan11/goim/pkg/storage/redis"
+)
 
 const (
-	KeySeqConv = "mongo:seqconv:%s"
+	KeySeqConv = sredis.KeyPrefix + "mongo:seqconv:%s"
 )
 
 func GetSeqConvKey(convID string) string {
@@ -18,5 +22,6 @@ const (
 )
 
 var (
-	sfKeyPrefixSeqConv = "uq:sc:"
+	sfKeyPrefixSeqConv      = "uq:sc:"
+	sfKeyPrefixSeqConvBatch = "uq:cb:"
 )

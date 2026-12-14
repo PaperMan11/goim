@@ -1,12 +1,16 @@
 package group
 
-import "fmt"
+import (
+	"fmt"
+
+	sredis "github.com/PaperMan11/goim/pkg/storage/redis"
+)
 
 const (
-	KeyGroupInfo        = "mongo:group:info:%s"
-	KeyGroupMember      = "mongo:group:member:%s:%s"
-	KeyGroupExists      = "mongo:group:exists:%s"
-	KeyGroupMemberCount = "mongo:group:member_count:%s"
+	KeyGroupInfo        = sredis.KeyPrefix + "mongo:group:info:%s"
+	KeyGroupMember      = sredis.KeyPrefix + "mongo:group:member:%s:%s"
+	KeyGroupExists      = sredis.KeyPrefix + "mongo:group:exists:%s"
+	KeyGroupMemberCount = sredis.KeyPrefix + "mongo:group:member_count:%s"
 )
 
 func GetGroupInfoKey(groupID string) string {
@@ -33,9 +37,10 @@ const (
 )
 
 var (
-	sfKeyPrefixGroupInfo   = "ug:gi:"
-	sfKeyPrefixMember      = "ug:gm:"
-	sfKeyPrefixMemberCount = "ug:mc:"
-	sfKeyPrefixMemberBatch = "ug:mb:"
-	sfKeyPrefixExists      = "ug:ex:"
+	sfKeyPrefixGroupInfo    = "ug:gi:"
+	sfKeyPrefixMember       = "ug:gm:"
+	sfKeyPrefixMemberCount  = "ug:mc:"
+	sfKeyPrefixMemberBatch  = "ug:mb:"
+	sfKeyPrefixMembersByIDs = "ug:mi:"
+	sfKeyPrefixExists       = "ug:ex:"
 )

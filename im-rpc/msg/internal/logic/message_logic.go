@@ -28,10 +28,14 @@ import (
 	"github.com/PaperMan11/goim/pkg/storage/model"
 	msgModel "github.com/PaperMan11/goim/pkg/storage/mongo/msg"
 	seqUserModel "github.com/PaperMan11/goim/pkg/storage/mongo/sequser"
+	sredis "github.com/PaperMan11/goim/pkg/storage/redis"
 	"github.com/PaperMan11/goim/pkg/utils/convert"
 	"github.com/PaperMan11/goim/pkg/utils/timex"
 	"google.golang.org/protobuf/proto"
 )
+
+// sendMsgStatusKey 发送消息状态缓存 key（统一带项目前缀）。
+const sendMsgStatusKey = sredis.KeyPrefix + "send_msg_status:%s"
 
 // 处理消息选项
 func (l *Logic) processMsgOptions(msgData *sdkws.MsgData) {
@@ -1426,7 +1430,7 @@ func (l *Logic) GetActiveConversation(ctx context.Context, req *pbmsg.GetActiveC
 // SetSendMsgStatus 设置发送消息状态
 func (l *Logic) SetSendMsgStatus(ctx context.Context, req *pbmsg.SetSendMsgStatusReq) (*pbmsg.SetSendMsgStatusResp, error) {
 	opUserID := mcontext.GetOpUserIDFromContext(ctx)
-	err := l.svcCtx.RedisClient.Set(ctx, fmt.Sprintf("send_msg_status:%s", opUserID), convert.ToString(req.Status), time.Hour*24).Err()
+	err := l.svcCtx.RedisClient.Set(ctx, fmt.Sprintf(sendMsgStatusKey, opUserID), convert.ToString(req.Status), time.Hour*24).Err()
 	if err != nil {
 		l.Errorf("set send msg status failed, err: %v, userID: %s, status: %d", err, opUserID, req.Status)
 		return nil, err
@@ -1437,7 +1441,7 @@ func (l *Logic) SetSendMsgStatus(ctx context.Context, req *pbmsg.SetSendMsgStatu
 // GetSendMsgStatus 获取发送消息状态
 func (l *Logic) GetSendMsgStatus(ctx context.Context, req *pbmsg.GetSendMsgStatusReq) (*pbmsg.GetSendMsgStatusResp, error) {
 	opUserID := mcontext.GetOpUserIDFromContext(ctx)
-	status, err := l.svcCtx.RedisClient.Get(ctx, fmt.Sprintf("send_msg_status:%s", opUserID)).Result()
+	status, err := l.svcCtx.RedisClient.Get(ctx, fmt.Sprintf(sendMsgStatusKey, opUserID)).Result()
 	if err != nil {
 		l.Errorf("get send msg status failed, err: %v, userID: %s", err, opUserID)
 		return nil, err

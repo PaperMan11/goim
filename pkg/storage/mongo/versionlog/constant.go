@@ -1,9 +1,13 @@
 package versionlog
 
-import "fmt"
+import (
+	"fmt"
+
+	sredis "github.com/PaperMan11/goim/pkg/storage/redis"
+)
 
 const (
-	KeyVersionLog = "mongo:version_log:%s"
+	KeyVersionLog = sredis.KeyPrefix + "mongo:version_log:%s"
 )
 
 func GetVersionLogKey(did string) string {

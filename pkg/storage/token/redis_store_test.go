@@ -23,11 +23,11 @@ func setupTestRedis(t *testing.T) goredis.UniversalClient {
 	}
 
 	t.Cleanup(func() {
-		iter := r.Scan(ctx, 0, "token:*", 0).Iterator()
+		iter := r.Scan(ctx, 0, TokenPrefix+"*", 0).Iterator()
 		for iter.Next(ctx) {
 			_ = r.Del(ctx, iter.Val()).Err()
 		}
-		iter = r.Scan(ctx, 0, "user:*", 0).Iterator()
+		iter = r.Scan(ctx, 0, UserTokensPrefix+"*", 0).Iterator()
 		for iter.Next(ctx) {
 			_ = r.Del(ctx, iter.Val()).Err()
 		}

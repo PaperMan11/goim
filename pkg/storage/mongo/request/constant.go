@@ -1,10 +1,14 @@
 package request
 
-import "fmt"
+import (
+	"fmt"
+
+	sredis "github.com/PaperMan11/goim/pkg/storage/redis"
+)
 
 const (
-	KeyFriendRequest = "mongo:request:friend:%s:%s"
-	KeyGroupRequest  = "mongo:request:group:%s:%s"
+	KeyFriendRequest = sredis.KeyPrefix + "mongo:request:friend:%s:%s"
+	KeyGroupRequest  = sredis.KeyPrefix + "mongo:request:group:%s:%s"
 )
 
 func GetFriendRequestKey(fromUserID, toUserID string) string {

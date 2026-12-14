@@ -1,16 +1,26 @@
 package msg
 
-import "fmt"
+import (
+	"fmt"
+
+	sredis "github.com/PaperMan11/goim/pkg/storage/redis"
+)
 
 const (
-	KeyMsgBySeq  = "mongo:msg:seq:%s:%d"
-	KeyMsgLatest = "mongo:msg:latest:%s"
-	KeyMsgMaxSeq = "mongo:msg:maxseq:%s"
-	KeyMsgMinSeq = "mongo:msg:minseq:%s"
+	KeyMsgBySeq     = sredis.KeyPrefix + "mongo:msg:seq:%s:%d"
+	KeyMsgInfoBySeq = sredis.KeyPrefix + "mongo:msg:info:%s:%d"
+	KeyMsgLatest    = sredis.KeyPrefix + "mongo:msg:latest:%s"
+	KeyMsgMaxSeq    = sredis.KeyPrefix + "mongo:msg:maxseq:%s"
+	KeyMsgMinSeq    = sredis.KeyPrefix + "mongo:msg:minseq:%s"
 )
 
 func GetMsgBySeqKey(convID string, seq int64) string {
 	return fmt.Sprintf(KeyMsgBySeq, convID, seq)
+}
+
+// GetMsgInfoBySeqKey 缓存含撤回/删除/已读状态的完整槽位，供引用消息回源与会话列表末条消息使用。
+func GetMsgInfoBySeqKey(convID string, seq int64) string {
+	return fmt.Sprintf(KeyMsgInfoBySeq, convID, seq)
 }
 
 func GetMsgLatestKey(convID string) string {

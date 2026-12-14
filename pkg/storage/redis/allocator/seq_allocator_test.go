@@ -24,7 +24,7 @@ func setupTestRedis(t *testing.T) goredis.UniversalClient {
 	}
 
 	t.Cleanup(func() {
-		iter := r.Scan(ctx, 0, "goim:msg:seq:*", 0).Iterator()
+		iter := r.Scan(ctx, 0, MessageSeqPrefix+"*", 0).Iterator()
 		var keys []string
 		for iter.Next(ctx) {
 			keys = append(keys, iter.Val())
@@ -320,8 +320,8 @@ func TestRedisSeqAllocator_MaxRetries(t *testing.T) {
 	conversationID := "test-conv-lock"
 
 	r := setupTestRedis(t)
-	_ = r.HSet(ctx, "goim:msg:seq:"+conversationID, "LOCK", "12345").Err()
-	_ = r.Expire(ctx, "goim:msg:seq:"+conversationID, 5*time.Second).Err()
+	_ = r.HSet(ctx, GetMessageSeqKey(conversationID), "LOCK", "12345").Err()
+	_ = r.Expire(ctx, GetMessageSeqKey(conversationID), 5*time.Second).Err()
 
 	_, err := allocator.Allocate(ctx, conversationID)
 	if err != ErrRetryExhausted {

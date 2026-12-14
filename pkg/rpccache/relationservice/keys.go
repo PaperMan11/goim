@@ -1,10 +1,14 @@
 package relationservice
 
-import "fmt"
+import (
+	"fmt"
+
+	sredis "github.com/PaperMan11/goim/pkg/storage/redis"
+)
 
 const (
-	FriendInfoKey   = "friend_info:%s"    // 好友信息缓存键
-	FriendIDListKey = "friend_id_list:%s" // 好友ID列表缓存键
+	FriendInfoKey   = sredis.KeyPrefix + "friend_info:%s"    // 好友信息缓存键
+	FriendIDListKey = sredis.KeyPrefix + "friend_id_list:%s" // 好友ID列表缓存键
 )
 
 func GetFriendInfoKey(userID string) string {

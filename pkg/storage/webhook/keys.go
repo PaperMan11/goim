@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"github.com/PaperMan11/goim/pkg/storage/model"
+	sredis "github.com/PaperMan11/goim/pkg/storage/redis"
 	"github.com/PaperMan11/goim/pkg/webhooks"
 )
 
@@ -12,7 +13,7 @@ const (
 )
 
 const (
-	WebhookDelivery = "webhook:delivery:" //存储投递记录
+	WebhookDelivery = sredis.KeyPrefix + "webhook:delivery:" //存储投递记录
 )
 
 func getWebhookDeliveryKey(recordID string) string {

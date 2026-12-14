@@ -4,31 +4,32 @@ import (
 	"fmt"
 
 	"github.com/PaperMan11/goim/pkg/protocol/constant"
+	sredis "github.com/PaperMan11/goim/pkg/storage/redis"
 )
 
 // -------------------------- 用户信息 Redis Key 常量 --------------------------
 
 const (
-	KeyUserInfo          = "mongo:user:info:%s"
-	KeyUserGlobalRecvOpt = "mongo:user:global_recv_opt:%s"
-	KeyUserExists        = "mongo:user:exists:%s"
-	KeyIMAdmin           = "mongo:user:im_admin:%s"
+	KeyUserInfo          = sredis.KeyPrefix + "mongo:user:info:%s"
+	KeyUserGlobalRecvOpt = sredis.KeyPrefix + "mongo:user:global_recv_opt:%s"
+	KeyUserExists        = sredis.KeyPrefix + "mongo:user:exists:%s"
+	KeyIMAdmin           = sredis.KeyPrefix + "mongo:user:im_admin:%s"
 )
 
 // -------------------------- 用户在线状态 Redis Key 常量 --------------------------
 
 const (
 	// KeyUserStatusSubscribers 记录订阅某用户在线状态的订阅者集合（member=订阅者 userID）。
-	KeyUserStatusSubscribers = "mongo:user:status:subscribers:%s"
+	KeyUserStatusSubscribers = sredis.KeyPrefix + "mongo:user:status:subscribers:%s"
 	// KeyUserStatusSubscribed 记录某订阅者已订阅的用户集合（member=被订阅 userID）。
-	KeyUserStatusSubscribed = "mongo:user:status:subscribed:%s"
-	KeyUserStatusZSet       = "mongo:user:status:z:%s"
+	KeyUserStatusSubscribed = sredis.KeyPrefix + "mongo:user:status:subscribed:%s"
+	KeyUserStatusZSet       = sredis.KeyPrefix + "mongo:user:status:z:%s"
 	// 对"查过 DB 确认该 user 无任何在线平台"的用户，打一个短 TTL 的 STRING 标记，
 	// 防止 ZRANGE 返回空（语义上既可能是没上线过，也可能是刚从全离线变过来）导致每次都打 DB。
-	KeyUserStatusZNil = "mongo:user:status:zn:%s"
+	KeyUserStatusZNil = sredis.KeyPrefix + "mongo:user:status:zn:%s"
 	// 全局在线用户集合，用于快速统计在线人数和获取在线用户列表。
 	// 用户任一平台上线时添加到该集合，全部平台离线时移除。
-	KeyUserOnlineSet = "mongo:user:online:set"
+	KeyUserOnlineSet = sredis.KeyPrefix + "mongo:user:online:set"
 )
 
 // -------------------------- 用户信息 Key 生成函数 --------------------------

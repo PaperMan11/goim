@@ -434,6 +434,96 @@ func (m *cachedGroupModel) FindMember(ctx context.Context, groupID, userID strin
 	return v.(*model.GroupMember), nil
 }
 
+func (m *cachedGroupModel) FindMembersByIDs(ctx context.Context, groupID string, userIDs []string) ([]*model.GroupMember, error) {
+	if m.redis == nil {
+		return m.GroupModel.FindMembersByIDs(ctx, groupID, userIDs)
+	}
+	if len(userIDs) == 0 {
+		return []*model.GroupMember{}, nil
+	}
+
+	result := make([]*model.GroupMember, 0, len(userIDs))
+	missIDs := make([]string, 0, len(userIDs))
+
+	for _, uid := range userIDs {
+		var member model.GroupMember
+		found, err := sredis.CacheGet(ctx, m.redis, GetGroupMemberKey(groupID, uid), &member)
+		if err != nil {
+			return nil, err
+		}
+		if found && member.GroupID != "" && member.UserID != "" {
+			result = append(result, &member)
+			continue
+		}
+		missIDs = append(missIDs, uid)
+	}
+
+	if len(missIDs) == 0 {
+		return result, nil
+	}
+
+	sort.Strings(missIDs)
+	sum := sha1.Sum([]byte(groupID + "," + strings.Join(missIDs, ",")))
+	sfKey := sfKeyPrefixMembersByIDs + hex.EncodeToString(sum[:])
+
+	_, err := m.barrier.Do(sfKey, func() (any, error) {
+		realMiss := make([]string, 0, len(missIDs))
+		for _, uid := range missIDs {
+			var member model.GroupMember
+			found, errLoad := sredis.CacheGet(ctx, m.redis, GetGroupMemberKey(groupID, uid), &member)
+			if errLoad != nil {
+				return nil, errLoad
+			}
+			if !found {
+				realMiss = append(realMiss, uid)
+			}
+		}
+		if len(realMiss) == 0 {
+			return struct{}{}, nil
+		}
+
+		// 未命中的成员合并为一次批量查询，避免逐个成员打 DB
+		dbMembers, errDB := m.GroupModel.FindMembersByIDs(ctx, groupID, realMiss)
+		if errDB != nil {
+			return nil, errDB
+		}
+		foundSet := make(map[string]struct{}, len(dbMembers))
+		for _, member := range dbMembers {
+			foundSet[member.UserID] = struct{}{}
+			version := member.UpdatedAt.UnixMilli()
+			if version <= 0 {
+				version = timex.UnixMilli()
+			}
+			_, _ = sredis.CacheSetCAS(ctx, m.redis, GetGroupMemberKey(groupID, member.UserID), member, version, m.jitterTTL(groupDefaultExpireSeconds))
+		}
+		for _, uid := range realMiss {
+			if _, ok := foundSet[uid]; !ok {
+				_, _ = sredis.CacheSetCAS(ctx, m.redis, GetGroupMemberKey(groupID, uid), nil, 0, m.jitterTTL(groupNilExpireSeconds))
+			}
+		}
+		return struct{}{}, nil
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	for _, uid := range missIDs {
+		if uid == "" {
+			continue
+		}
+		var member model.GroupMember
+		found, err := sredis.CacheGet(ctx, m.redis, GetGroupMemberKey(groupID, uid), &member)
+		if err != nil {
+			return nil, err
+		}
+		if found && member.GroupID != "" && member.UserID != "" {
+			result = append(result, &member)
+		}
+	}
+
+	return result, nil
+}
+
 func (m *cachedGroupModel) CountMembers(ctx context.Context, groupID string) (int64, error) {
 	if m.redis == nil {
 		return m.GroupModel.CountMembers(ctx, groupID)
@@ -503,6 +593,8 @@ func (m *cachedGroupModel) IncrMemberCount(ctx context.Context, groupID string, 
 	if err != nil {
 		return err
 	}
-	sredis.CacheDelDouble(ctx, m.redis, GetGroupMemberCountKey(groupID))
+	// member_count 同时冗余在群文档上（FindGroup 缓存），$inc 后必须一并失效，
+	// 否则会话/群资料读到的成员数会与 im_group_members 实际数量不一致。
+	sredis.CacheDelDouble(ctx, m.redis, GetGroupMemberCountKey(groupID), GetGroupInfoKey(groupID))
 	return nil
 }
