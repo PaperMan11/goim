@@ -47,6 +47,11 @@ func NewProducer(cfg KafkaConfig, opts ...ProducerOption) (*KafkaProducer, error
 		Brokers:  cfg.Brokers,
 		Topic:    cfg.Topic,
 		Balancer: &kafka.LeastBytes{},
+		// 攒批参数全部来自配置：kafka-go 默认 BatchTimeout=1s，低并发下单条消息
+		// 要等满 1s 批超时才发出，send_msg 端到端被拖到秒级。
+		BatchSize:    cfg.BatchSize,
+		BatchTimeout: cfg.BatchTimeout,
+		BatchBytes:   cfg.BatchBytes,
 	}
 
 	if len(cfg.Username) > 0 && len(cfg.Password) > 0 {
@@ -89,6 +94,8 @@ func NewProducer(cfg KafkaConfig, opts ...ProducerOption) (*KafkaProducer, error
 		producer.Balancer = options.balancer
 	}
 	if options.syncPush {
+		// syncPush 语义是"发出即落"，攒批会让它失去意义：单条成批后
+		// BatchSize=1 会让 writer 收到消息就立即 flush，不受 BatchTimeout 影响。
 		producer.BatchSize = 1
 	}
 	producer.AllowAutoTopicCreation = options.allowAutoTopicCreation

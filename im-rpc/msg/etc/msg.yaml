@@ -57,6 +57,11 @@ MsgTransferProducer:
   GroupID: msg-transfer-group
   # Username: msg-transfer-user
   # Password: msg-transfer-password
+  # 攒批参数（生产者）：kafka-go 默认 BatchTimeout=1s，会让 send_msg 固定多等约 1s。
+  # 这里 5ms 窗口攒批：单条消息额外延迟 ≤ BatchTimeout，并发消息仍合并成一次请求。
+  BatchSize: 100
+  BatchTimeout: 5ms
+  BatchBytes: 1048576
 
 # 推送扇出：用户消息同步落库成功后投递（携带 seq），im-push 消费下发 2001
 MsgPushProducer:
@@ -64,6 +69,9 @@ MsgPushProducer:
     - 127.0.0.1:9092
   Topic: msg-push-topic
   GroupID: msg-push-group
+  BatchSize: 100
+  BatchTimeout: 5ms
+  BatchBytes: 1048576
 
 # 发送消息是否需要关系验证
 SendMsgNeedRelationVerify: false

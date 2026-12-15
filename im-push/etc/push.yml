@@ -30,6 +30,10 @@ OfflinePushTopic:
   MaxBytes: 1048576
   Processors: 4
   Consumers: 2
+  # 本块同时作为 msg-offline-push-topic 的生产者配置
+  BatchSize: 100
+  BatchTimeout: 5ms
+  BatchBytes: 1048576
 
 PushConsumer:
   Brokers:

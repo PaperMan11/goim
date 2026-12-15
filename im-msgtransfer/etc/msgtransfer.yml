@@ -53,12 +53,21 @@ MsgPersistentTopic:
   MaxBytes: 1048576
   Processors: 4
   Consumers: 1
+  # 本块同时作为 msg-persist-topic 的生产者配置（落库投递）
+  BatchSize: 100
+  BatchTimeout: 5ms
+  BatchBytes: 1048576
 
 MsgPushProducer:
   Brokers:
     - 127.0.0.1:9092
   Topic: msg-push-topic
   GroupID: msg-push-group
+  # 攒批参数：单条消息最多多等 BatchTimeout（5ms），高并发下由 BatchSize/BatchBytes
+  # 提前触发 flush。不要设成 1 或让 BatchTimeout 归零，否则退化为逐条同步发送、丢吞吐。
+  BatchSize: 100
+  BatchTimeout: 5ms
+  BatchBytes: 1048576
 
 Redis:
   Host: 127.0.0.1:6379
