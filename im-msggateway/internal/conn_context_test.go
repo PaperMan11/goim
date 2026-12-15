@@ -16,7 +16,7 @@ func newTestConnContext(t *testing.T, target string, remoteAddr string) *connCon
 	t.Helper()
 	r := httptest.NewRequest(http.MethodGet, target, nil)
 	r.RemoteAddr = remoteAddr
-	return newConnContext(httptest.NewRecorder(), r)
+	return newConnContext(context.Background(), httptest.NewRecorder(), r)
 }
 
 // go-zero 的 httpx.Parse 要求非指针字段全部出现，模拟真实客户端的完整握手参数。

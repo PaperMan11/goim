@@ -14,7 +14,9 @@ type Message interface {
 type Producer interface {
 	Push(ctx context.Context, value string) error
 	PushWithKey(ctx context.Context, key, value string) error
-	// PushMessage(ctx context.Context, msg Message) error
+	// PushWithHeaders 投递带自定义 header 的消息（header 为 nil 时等价于 PushWithKey），
+	// 用于需要随消息透传元数据的场景（如 trace 上下文）。
+	PushWithHeaders(ctx context.Context, key string, headers map[string][]byte, value string) error
 	Close() error
 	Name() string
 }

@@ -94,12 +94,14 @@ type connContext struct {
 	cancel     context.CancelFunc
 }
 
-func newConnContext(w http.ResponseWriter, r *http.Request) *connContext {
+func newConnContext(base context.Context, w http.ResponseWriter, r *http.Request) *connContext {
 	remoteAddr := httpx.GetRemoteAddr(r)
-	ctx, cancel := context.WithCancel(context.Background())
+	// 连接级 context 派生自 handshake span 的 context（由 ServeHTTP 创建），
+	// 这样上层连线上所有事件（鉴权、上线、消息、断连）的 span 都挂在握手 span 之下。
+	// base 已用 context.WithoutCancel 切断握手请求的取消信号，不会被 ServeHTTP 返回取消；
+	// 连接自身的取消仍由下面的 WithCancel 负责（conn.Close 时触发）。
+	ctx, cancel := context.WithCancel(base)
 	// 客户端 IP 在建立连接时即可确定，尽早注入，供鉴权 RPC 与日志追踪使用。
-	// 注意：不能派生自 r.Context()，ServeHTTP 返回后请求 context 会被取消，
-	// 而 WebSocket 连接生命周期远长于 HTTP 握手请求，因此基于 context.Background() 自建。
 	ctx = mcontext.SetClientIPInContext(ctx, remoteAddr)
 	return &connContext{
 		w:          w,

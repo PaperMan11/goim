@@ -121,8 +121,9 @@ func newWsServer(c *internal.MsgGatewayConfig) internal.WsServer {
 		pushService = pushservice.NewPushService(rpcclient.MustNewClient(c.PushRpc.RpcClientConf, clientOpts...))
 	}
 
-	// 消息处理器
-	pipeline := internal.NewMessagePipeline(internal.NewBusinessHandler(pushService, msgService))
+	// 消息处理器：消息级 span 默认关闭，由 WsServer.MsgTraceSample 控制
+	pipeline := internal.NewMessagePipeline(internal.NewBusinessHandler(
+		pushService, msgService, internal.WithMsgTraceSample(c.WsServer.MsgTraceSample)))
 
 	// 创建webhook manager
 	redisCli := sredis.MustNewRedis(c.Redis.RedisConf)

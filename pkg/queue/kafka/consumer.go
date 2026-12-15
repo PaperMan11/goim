@@ -16,6 +16,7 @@ import (
 	"github.com/segmentio/kafka-go/sasl/plain"
 	"github.com/zeromicro/go-zero/core/logx"
 	"github.com/zeromicro/go-zero/core/threading"
+	"go.opentelemetry.io/otel/codes"
 
 	"github.com/PaperMan11/goim/pkg/metrics"
 	"github.com/PaperMan11/goim/pkg/queue"
@@ -29,19 +30,19 @@ var (
 )
 
 type KafkaConsumer struct {
-	cfg          KafkaConfig
-	consumer     *kafka.Reader
-	handler      queue.ConsumeHandler
-	ctx          context.Context
-	cancel       context.CancelFunc
-	msgChan      chan queue.Message
-	shardChans   []chan queue.Message
-	producerWg   sync.WaitGroup
+	cfg        KafkaConfig
+	consumer   *kafka.Reader
+	handler    queue.ConsumeHandler
+	ctx        context.Context
+	cancel     context.CancelFunc
+	msgChan    chan queue.Message
+	shardChans []chan queue.Message
+	producerWg sync.WaitGroup
 	// 并发消费下提交位点必须按分区连续推进，见 commitMessage
 	commitMu    sync.Mutex
 	commitState map[int]*partitionCommitState
 	// commitFn 位点提交动作，测试可注入；默认 reader.CommitMessages
-	commitFn func(ctx context.Context, msgs ...kafka.Message) error
+	commitFn     func(ctx context.Context, msgs ...kafka.Message) error
 	consumerWg   sync.WaitGroup
 	running      bool
 	mu           sync.Mutex
@@ -532,6 +533,11 @@ func (c *KafkaConsumer) consumerOne(ctx context.Context, message queue.Message) 
 	msgSize := float64(len(message.Value()))
 	metrics.KafkaConsumerMessageSizeBytes.ObserveFloat(msgSize, c.cfg.Topic, c.cfg.GroupID)
 
+	// 消费 span：父上下文来自消息头里的 traceparent（跨进程延续生产端 trace），
+	// 消息头缺失时退化为新根。defer End 保证错误/提前返回路径也不泄漏 span。
+	ctx, span := c.startConsumeSpan(ctx, message, msgSize)
+	defer span.End()
+
 	start := timex.Now()
 	err := c.handler(ctx, message)
 	duration := time.Since(start).Seconds()
@@ -539,6 +545,8 @@ func (c *KafkaConsumer) consumerOne(ctx context.Context, message queue.Message) 
 	metrics.KafkaConsumerProcessDurationSeconds.ObserveFloat(duration, c.cfg.Topic, c.cfg.GroupID)
 
 	if err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, err.Error())
 		metrics.KafkaConsumerMessagesTotal.Inc(c.cfg.Topic, c.cfg.GroupID, "failed")
 		metrics.KafkaConsumerErrorsTotal.Inc(c.cfg.Topic, c.cfg.GroupID, "process_error")
 	} else {

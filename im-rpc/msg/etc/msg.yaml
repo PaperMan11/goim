@@ -18,6 +18,13 @@ Prometheus:
   Host: 0.0.0.0
   Port: 28040
   Path: /metrics
+# 链路追踪：本地 1.0；生产模板注入 OTEL_SAMPLER_RPC（1.0，但 ParentBased 跟随上游采样）
+# 未起 Jaeger 时不影响启动，只打 [otel] error 日志。
+Telemetry:
+  Name: msg.rpc
+  Endpoint: 127.0.0.1:4317
+  Batcher: otlpgrpc
+  Sampler: 1.0
 
 Redis:
   Host: 127.0.0.1:6379

@@ -98,6 +98,11 @@ func (c *WsConnection) readPump() {
 		default:
 			messageType, message, err := c.conn.ReadMessage()
 			if err != nil {
+				// 读超时（pongWait 内没有任何数据/心跳）即心跳超时：单独打一条事件 span，
+				// 与主动断开、踢下线区分开；随后的断连 span 会带 heartbeat_timeout 原因。
+				if isTimeoutErr(err) {
+					recordHeartbeatTimeout(c, err)
+				}
 				// 端点主动下线/异常关闭/无状态码关闭
 				if websocket.IsUnexpectedCloseError(err, websocket.CloseGoingAway, websocket.CloseAbnormalClosure, websocket.CloseNoStatusReceived) {
 					logc.Errorf(c.ctx, "conn %s read message error: %v", c.ID(), err)
@@ -262,7 +267,12 @@ func (c *WsConnection) closeWithError(err error) {
 }
 
 func (c *WsConnection) CloseError() error {
-	return *c.err.Load()
+	// 连接可能从未发生过错误（正常关闭/踢下线），此时 err 为空，必须判空返回，
+	// 否则断连链路读关闭原因会 panic。
+	if err := c.err.Load(); err != nil {
+		return *err
+	}
+	return nil
 }
 
 func (c *WsConnection) IsClosed() bool {

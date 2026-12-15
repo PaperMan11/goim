@@ -18,6 +18,12 @@ Prometheus:
   Host: 0.0.0.0
   Port: 28050
   Path: /metrics
+# 链路追踪：本地默认 1.0；未启动 Jaeger 时不影响启动，只打印 [otel] error 日志
+Telemetry:
+  Name: relation.rpc
+  Endpoint: 127.0.0.1:4317
+  Batcher: otlpgrpc
+  Sampler: 1.0
 
 Redis:
   Host: 127.0.0.1:6379

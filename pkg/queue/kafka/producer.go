@@ -104,9 +104,24 @@ func (p *KafkaProducer) Push(ctx context.Context, value string) error {
 }
 
 func (p *KafkaProducer) PushWithKey(ctx context.Context, key, value string) error {
+	return p.PushWithHeaders(ctx, key, nil, value)
+}
+
+// PushWithHeaders 投递携带自定义消息头的消息。所有投递路径最终都汇入这里，
+// trace 上下文在此统一注入消息头，保证消费端能接到生产端同一条 trace 上。
+func (p *KafkaProducer) PushWithHeaders(ctx context.Context, key string, headers map[string][]byte, value string) error {
+	kafkaHeaders := make([]kafka.Header, 0, len(headers)+3)
+	for k, v := range headers {
+		kafkaHeaders = append(kafkaHeaders, kafka.Header{
+			Key:   k,
+			Value: v,
+		})
+	}
+
 	msg := kafka.Message{
-		Key:   []byte(key),
-		Value: []byte(value),
+		Key:     []byte(key),
+		Value:   []byte(value),
+		Headers: injectTraceHeaders(ctx, kafkaHeaders),
 	}
 	return p.pushMessage(ctx, msg)
 }
@@ -143,7 +158,7 @@ func (p *KafkaProducer) PushMessage(ctx context.Context, msg queue.Message) erro
 	kafkaMsg := kafka.Message{
 		Key:     msg.Key(),
 		Value:   msg.Value(),
-		Headers: kafkaHeaders,
+		Headers: injectTraceHeaders(ctx, kafkaHeaders),
 	}
 	return p.pushMessage(ctx, kafkaMsg)
 }

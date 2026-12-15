@@ -15,6 +15,9 @@ import (
 	"github.com/PaperMan11/goim/pkg/rpcclient/pushservice"
 	"github.com/PaperMan11/goim/pkg/utils/timex"
 	"github.com/zeromicro/go-zero/core/logc"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/trace"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -88,13 +91,36 @@ func (p *MessagePipeline) HandleRaw(conn Connection, message []byte) error {
 type BusinessHandler struct {
 	pushService pushservice.PushService
 	msgService  msgservice.MsgService
+	// msgTraceSample 消息级 span 采样比例（0~1），0 表示关闭（默认）。
+	// 独立于连接级埋点：消息量大、排障价值低于连接事件，只按需开启。
+	msgTraceSample float64
 }
 
-func NewBusinessHandler(pushService pushservice.PushService, msgService msgservice.MsgService) *BusinessHandler {
-	return &BusinessHandler{
+type BusinessHandlerOption func(*BusinessHandler)
+
+// WithMsgTraceSample 设置消息级 span 采样比例，默认 0（关闭）。
+// 开启方式：配置项 WsServer.MsgTraceSample（环境变量 WS_MSG_TRACE_SAMPLE）。
+func WithMsgTraceSample(rate float64) BusinessHandlerOption {
+	return func(h *BusinessHandler) {
+		if rate < 0 {
+			rate = 0
+		}
+		if rate > 1 {
+			rate = 1
+		}
+		h.msgTraceSample = rate
+	}
+}
+
+func NewBusinessHandler(pushService pushservice.PushService, msgService msgservice.MsgService, opts ...BusinessHandlerOption) *BusinessHandler {
+	h := &BusinessHandler{
 		pushService: pushService,
 		msgService:  msgService,
 	}
+	for _, opt := range opts {
+		opt(h)
+	}
+	return h
 }
 
 func (h *BusinessHandler) Handle(conn Connection, req *Request) error {
@@ -103,7 +129,7 @@ func (h *BusinessHandler) Handle(conn Connection, req *Request) error {
 	ctx := WithMessageOperationID(conn.Context(), req.OperationID)
 	logc.Debugf(ctx, "handle business message: %+v", req)
 	if conn.Server().Config().EnableAuth && conn.Context().HandshakeInfo().GetUserID() != req.SenderID {
-		h.reply(conn, req, errx.DataError.Wrap("senderID not match"), nil)
+		h.reply(ctx, conn, req, errx.DataError.Wrap("senderID not match"), nil)
 		return fmt.Errorf("senderID not match: %s, expect %s", req.SenderID, conn.Context().HandshakeInfo().GetUserID())
 	}
 
@@ -121,6 +147,23 @@ func (h *BusinessHandler) Handle(conn Connection, req *Request) error {
 			metrics.BusinessOpErrorCounter.Inc(opName)
 		}
 	}()
+
+	// 消息级 span：默认关闭（msgTraceSample=0），开启后按比例采样。
+	// 未采样时 span 为 nil，不产生任何开销；采样到则在函数出口统一 End，
+	// 每条消息一条短 span，不会出现未结束的 span 累积。
+	ctx, msgSpan := h.startMessageSpan(ctx, req)
+	if msgSpan != nil {
+		defer func() {
+			if opName != "" {
+				msgSpan.SetAttributes(attribute.String("ws.op_name", opName))
+			}
+			if err != nil {
+				msgSpan.RecordError(err)
+				msgSpan.SetStatus(codes.Error, err.Error())
+			}
+			msgSpan.End()
+		}()
+	}
 
 	switch req.ReqIdentifier {
 	case WSGetNewestSeq:
@@ -186,10 +229,10 @@ func (h *BusinessHandler) Handle(conn Connection, req *Request) error {
 		err = errx.UnknownMessageError.Wrap(fmt.Sprintf("reqIdentifier: %d", req.ReqIdentifier))
 		logc.Errorf(ctx, "unknown message: %+v", req)
 	}
-	return h.reply(conn, req, err, data)
+	return h.reply(ctx, conn, req, err, data)
 }
 
-func (h *BusinessHandler) reply(conn Connection, req *Request, err error, data []byte) error {
+func (h *BusinessHandler) reply(ctx context.Context, conn Connection, req *Request, err error, data []byte) error {
 	errInfo := errx.Success
 	if err != nil {
 		errInfo = errx.ParseError(err)
@@ -201,6 +244,13 @@ func (h *BusinessHandler) reply(conn Connection, req *Request, err error, data [
 		ErrCode:       errInfo.Code,
 		ErrMsg:        errInfo.Error(),
 		Data:          data,
+	}
+
+	// 协议不做改动（ack 结构保持不变）；排障时用 trace_id/span_id 在日志里
+	// 反查单条消息：trace_id 对应整条连接链路，span_id 仅在消息级 span 开启时才有意义。
+	if sc := trace.SpanContextFromContext(ctx); sc.IsValid() {
+		logc.Debugf(ctx, "ws reply, reqIdentifier: %d, msgIncr: %s, errCode: %d, traceID: %s, spanID: %s",
+			req.ReqIdentifier, req.MsgIncr, errInfo.Code, sc.TraceID(), sc.SpanID())
 	}
 
 	if err := conn.SendResponse(&reply); err != nil {

@@ -36,8 +36,12 @@ type WsServerConf struct {
 	// StatusHeartbeatSeconds 在线状态续期周期（秒）：定期把本网关存活连接的用户状态
 	// 重新写回 user-rpc，刷新 last_seen_at / Redis score。<=0 关闭。
 	StatusHeartbeatSeconds int64 `json:",default=30"`
-	EnableAuth             bool  `json:",default=true"` // 是否开启认证，默认开启
-	LoginStrategy          LoginStrategyConf
+	// MsgTraceSample 消息级 span 采样比例（0~1）。0 = 关闭（默认）：
+	// 连接级事件（握手/鉴权/上线/断连）始终埋点，消息级只在排障时按比例开启。
+	// 实际导出量 ≈ Telemetry.Sampler（连接采样率） × MsgTraceSample。
+	MsgTraceSample float64 `json:",default=0"`
+	EnableAuth     bool    `json:",default=true"` // 是否开启认证，默认开启
+	LoginStrategy  LoginStrategyConf
 }
 
 type LoginStrategyConf = loginstrategy.LoginStrategyConf

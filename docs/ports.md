@@ -40,6 +40,31 @@
 | 28000-28099 | RPC 服务 Prometheus |
 | 50001 | WebSocket 长连接端口 |
 | 60001 | msggateway gRPC（ListenOn） |
+| 4317 / 16686 | 链路追踪：OTLP/gRPC 接收 / Jaeger UI（仅 `goim-deploy/docker-compose.ops.yml` 叠加时绑 `127.0.0.1`） |
+
+## 链路追踪端点（Jaeger）
+
+go-zero v1.10.2 的 tracing 由配置块 `Telemetry` 声明式开启（`ServiceConf.SetUp()` 内部调 `trace.StartAgent`），**不需要手写 interceptor**。
+
+| 项 | 地址 | 说明 |
+|----|------|------|
+| OTLP/gRPC 接收 | `jaeger:4317`（容器网络）/ `127.0.0.1:4317`（宿主，仅 ops 叠加） | 各服务 `Telemetry.Endpoint`，由 `OTEL_ENDPOINT` 注入 |
+| OTLP/HTTP 接收 | `4318` | 容器内可用，默认不发布 |
+| Jaeger UI | `127.0.0.1:16686`（仅 ops 叠加） | 只走 SSH 隧道，未对公网开放 |
+| 存储 | 内存（`SPAN_STORAGE_TYPE=memory`，`JAEGER_MEMORY_MAX_TRACES` 默认 5000） | 重启即丢，超限淘汰最旧 |
+
+**已接入 `Telemetry` 的服务与采样率**（12 个进程全部接入，`service.name` 与既有 `Name` 一致，全局唯一）：
+
+| 服务 | 配置文件 | service.name | 生产采样（环境变量） | 本地默认 |
+|------|----------|--------------|----------------------|----------|
+| im-api | `im-api/etc/api.yml` | im-api | `OTEL_SAMPLER_ENTRY`（0.1） | 1.0 |
+| im-msggateway | `im-msggateway/etc/msggateway.yml` | im-msggateway | `OTEL_SAMPLER_GATEWAY`（0.05） | 1.0 |
+| msg.rpc | `im-rpc/msg/etc/msg.yaml` | msg.rpc | `OTEL_SAMPLER_RPC`（1.0） | 1.0 |
+| auth / conversation / group / relation / user / third RPC | `im-rpc/*/etc/*.yaml` | `<域>.rpc` | `OTEL_SAMPLER_RPC`（1.0） | 1.0 |
+| im-msgtransfer / im-push / im-cron | 各自 `etc/*.yml` | 同名 | `OTEL_SAMPLER_RPC`（1.0） | 1.0 |
+
+> 生产环境容器内的 `Telemetry.Endpoint` 与 `Sampler` 由 `goim-deploy` 的 tpl + `OTEL_ENDPOINT` / `OTEL_SAMPLER_*` 注入；本地 etc 固定为 `127.0.0.1:4317` + 1.0，未起 Jaeger 时不阻塞启动，只打印 `[otel]` 导出失败日志。
+> WS 网关的消息级 span 另由 `WsServer.MsgTraceSample`（`WS_MSG_TRACE_SAMPLE`，默认 0=关闭）控制，连接级事件（握手/鉴权/上线/断连/心跳超时）始终按 `Telemetry.Sampler` 采样。
 
 ## 中间件依赖
 

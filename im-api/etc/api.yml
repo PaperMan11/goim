@@ -13,6 +13,14 @@ Prometheus:
   Host: 0.0.0.0
   Port: 11010
   Path: /metrics
+# 链路追踪：本地需先起 Jaeger（未起也不影响启动，只会在日志里打 [otel] error）
+#   docker run -d --name jaeger -p 16686:16686 -p 4317:4317 jaegertracing/all-in-one:1.62.0
+# 想彻底关掉：把 Endpoint 删掉或加 Disabled: true
+Telemetry:
+  Name: im-api
+  Endpoint: 127.0.0.1:4317
+  Batcher: otlpgrpc
+  Sampler: 1.0
 
 Redis:
   Host: 127.0.0.1:6379

@@ -80,7 +80,7 @@ func (mt *MsgTransfer) consumeMsg(ctx context.Context, msg queuex.Message) error
 		return err
 	}
 
-	if err := mt.batcher.Push(msgData); err != nil {
+	if err := mt.batcher.Push(ctx, msgData); err != nil {
 		logc.Errorf(ctx, "failed to push msg to batcher, err: %v", err)
 		return err
 	}
@@ -102,8 +102,10 @@ func fixNotifyOptions(msg *sdkws.MsgData) {
 	}
 }
 
-func (mt *MsgTransfer) batchHandleMsg(conversationID string, msgs []*sdkws.MsgData) {
-	ctx := withOperationID(context.Background(), "")
+// batchHandleMsg 由 batcher 在攒批触发时回调，ctx 取自该批次首条消息的消费上下文
+// （含 trace），使落库投递继续挂在消息消费链路上而不是各自成为新根。
+func (mt *MsgTransfer) batchHandleMsg(ctx context.Context, conversationID string, msgs []*sdkws.MsgData) {
+	ctx = withOperationID(ctx, "")
 	// 用户消息已改为 msg.rpc 发送路径同步落库（写通），不再经过本服务；
 	// 到达这里的仅剩通知消息与 typing 等非持久化用户消息。
 	// read receipt 以非持久化消息发出，仍走本管道处理

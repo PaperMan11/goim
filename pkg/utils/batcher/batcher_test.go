@@ -1,6 +1,7 @@
 package batcher
 
 import (
+	"context"
 	"strings"
 	"sync"
 	"testing"
@@ -19,7 +20,7 @@ func TestBatcherFlushOnStop(t *testing.T) {
 		WithDataBufSize(64),
 		WithInterval(time.Hour), // 定时器永不触发，只验证阈值与 Stop 排空
 	)
-	if err := b.Start(func(data *string) string { return *data }, func(key string, dataList []*string) {
+	if err := b.Start(func(data *string) string { return *data }, func(_ context.Context, key string, dataList []*string) {
 		mu.Lock()
 		got[key] += len(dataList)
 		total += len(dataList)
@@ -30,7 +31,7 @@ func TestBatcherFlushOnStop(t *testing.T) {
 
 	for i := 0; i < 25; i++ {
 		s := "k"
-		if err := b.Push(&s); err != nil {
+		if err := b.Push(context.Background(), &s); err != nil {
 			t.Fatalf("push: %v", err)
 		}
 	}
@@ -76,7 +77,7 @@ func TestBatcherWorkerPanicRecovery(t *testing.T) {
 		WithDataBufSize(64),
 		WithInterval(time.Hour),
 	)
-	if err := b.Start(func(data *string) string { return *data }, func(key string, dataList []*string) {
+	if err := b.Start(func(data *string) string { return *data }, func(_ context.Context, key string, dataList []*string) {
 		if key == "boom" {
 			panic("simulated batch failure")
 		}
@@ -89,7 +90,7 @@ func TestBatcherWorkerPanicRecovery(t *testing.T) {
 
 	boom, ok1, ok2 := "boom", "ok1", "ok2"
 	for _, s := range []*string{&boom, &ok1, &ok2} {
-		if err := b.Push(s); err != nil {
+		if err := b.Push(context.Background(), s); err != nil {
 			t.Fatalf("push: %v", err)
 		}
 	}
@@ -109,7 +110,7 @@ func TestBatcherWorkerPanicRecovery(t *testing.T) {
 // 重复 Stop 幂等；并发 Push/Stop 下 Push 不允许"假成功"（消息落入死 channel）。
 func TestBatcherPushAfterStop(t *testing.T) {
 	b := NewBatcher[string](WithWorkerNum(1), WithBatchSize(10))
-	if err := b.Start(func(data *string) string { return *data }, func(key string, dataList []*string) {}); err != nil {
+	if err := b.Start(func(data *string) string { return *data }, func(_ context.Context, key string, dataList []*string) {}); err != nil {
 		t.Fatalf("start: %v", err)
 	}
 
@@ -120,7 +121,7 @@ func TestBatcherPushAfterStop(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			s := "racy"
-			errs <- b.Push(&s)
+			errs <- b.Push(context.Background(), &s)
 		}()
 	}
 
@@ -140,7 +141,7 @@ func TestBatcherPushAfterStop(t *testing.T) {
 	}
 
 	s := "late"
-	if err := b.Push(&s); err != ErrorBatcherClosed {
+	if err := b.Push(context.Background(), &s); err != ErrorBatcherClosed {
 		t.Fatalf("Stop 后 Push 应返回 ErrorBatcherClosed, got %v", err)
 	}
 }
@@ -156,7 +157,7 @@ func TestBatcherSameKeyOrder(t *testing.T) {
 		WithDataBufSize(64),
 		WithInterval(time.Hour),
 	)
-	if err := b.Start(func(data *string) string { return *data }, func(key string, dataList []*string) {
+	if err := b.Start(func(data *string) string { return *data }, func(_ context.Context, key string, dataList []*string) {
 		mu.Lock()
 		order = append(order, key)
 		mu.Unlock()
@@ -169,7 +170,7 @@ func TestBatcherSameKeyOrder(t *testing.T) {
 	for i := 0; i < n; i++ {
 		s := "same-key"
 		want = append(want, s)
-		if err := b.Push(&s); err != nil {
+		if err := b.Push(context.Background(), &s); err != nil {
 			t.Fatalf("push: %v", err)
 		}
 	}

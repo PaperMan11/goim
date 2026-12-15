@@ -21,6 +21,8 @@ import (
 	"github.com/zeromicro/go-zero/core/jsonx"
 	"github.com/zeromicro/go-zero/core/logc"
 	"github.com/zeromicro/go-zero/core/logx"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
 )
 
 type Server interface {
@@ -175,19 +177,30 @@ func (s *wsServer) refreshOnlineStatus() {
 }
 
 func (s *wsServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	connContext := newConnContext(w, r)
+	// 握手 span：本连接的唯一根，只覆盖握手段（ServeHTTP 返回即 End），
+	// 不创建跨越整条连接的长寿 span。后续上线/消息/断连都从这个 span 的
+	// context 派生各自的短 span，父子关系由 context 传下去。
+	ctx, span := startHandshakeSpan(r)
+	defer span.End()
+
+	connContext := newConnContext(ctx, w, r)
 	if s.connManager.Count() >= s.Config().MaxConns {
+		span.SetStatus(codes.Error, "conn over max limit")
 		s.handleError(nil, w, errx.ConnOverMaxNumLimit)
 		metrics.RateLimitCounter.Inc()
 		return
 	}
 
 	if err := connContext.ParseHandshakeRequest(); err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, "handshake parse failed")
 		s.handleError(nil, w, errx.HandshakeError.WrapWithError(err))
 		return
 	}
+	span.SetAttributes(handshakeAttrs(connContext.HandshakeInfo())...)
 
 	if s.Config().EnableAuth && !s.Verify(connContext, w) {
+		span.SetStatus(codes.Error, "auth failed")
 		return
 	}
 
@@ -197,13 +210,18 @@ func (s *wsServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	conn, err := s.upgrader.Upgrade(w, r, nil)
 	if err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, "upgrade failed")
 		logc.Errorf(connContext, "Upgrade failed: %v, remoteAddr: %s", err, connContext.RemoteAddr())
 		return
 	}
 
 	wsConn := NewWsConnection(connContext, conn, s)
 	connContext.SetConnID(wsConn.ID())
+	span.SetAttributes(attribute.String("ws.conn_id", wsConn.ID()))
 	if err := s.connManager.Add(wsConn); err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, "conn register failed")
 		s.handleError(wsConn, w, err)
 		_ = wsConn.Close()
 		return
@@ -278,10 +296,14 @@ func (s *wsServer) Kick(conn Connection) error {
 
 // onConnAdded 触发用户上线webhook事件
 func (s *wsServer) onConnAdd(conn Connection) {
-	ctx := conn.Context()
-	handshakeInfo := ctx.HandshakeInfo()
+	// 上线注册事件 span：覆盖在线状态写入与 webhook 派发，短 span，事件结束即 End
+	ctx, span := startConnEventSpan(conn, "ws.register")
+	defer span.End()
+
+	connCtx := conn.Context()
+	handshakeInfo := connCtx.HandshakeInfo()
 	if s.userService != nil {
-		s.userService.SetUserOnlineStatus(ctx, &pbuser.SetUserOnlineStatusReq{
+		if _, err := s.userService.SetUserOnlineStatus(ctx, &pbuser.SetUserOnlineStatusReq{
 			Status: []*pbuser.UserOnlineStatus{
 				{
 					UserID:   handshakeInfo.GetUserID(),
@@ -291,7 +313,10 @@ func (s *wsServer) onConnAdd(conn Connection) {
 					Offline:  nil,
 				},
 			},
-		})
+		}); err != nil {
+			span.RecordError(err)
+			span.SetStatus(codes.Error, err.Error())
+		}
 	}
 
 	if s.webhookManager != nil {
@@ -301,7 +326,7 @@ func (s *wsServer) onConnAdd(conn Connection) {
 			DeviceID:     handshakeInfo.GetDeviceID(),
 			OnlineStatus: 1, // 1表示在线
 			Extra: map[string]string{
-				"remoteAddr":   ctx.RemoteAddr(),
+				"remoteAddr":   connCtx.RemoteAddr(),
 				"isBackground": fmt.Sprintf("%v", handshakeInfo.GetIsBackground()),
 				"sdkType":      handshakeInfo.GetSDKType(),
 				"sdkVersion":   handshakeInfo.GetSDKVersion(),
@@ -309,8 +334,10 @@ func (s *wsServer) onConnAdd(conn Connection) {
 		}
 
 		event := webhooks.NewUserOnlineEvent(userData)
-		event.OperationID = ctx.HandshakeInfo().GetOperationID()
+		event.OperationID = handshakeInfo.GetOperationID()
 		if err := s.webhookManager.Dispatch(event); err != nil {
+			span.RecordError(err)
+			span.SetStatus(codes.Error, err.Error())
 			logc.Errorf(ctx, "Failed to dispatch user online webhook event: %v", err)
 		}
 	}
@@ -318,17 +345,33 @@ func (s *wsServer) onConnAdd(conn Connection) {
 
 // onConnRemoved 触发用户下线webhook事件
 func (s *wsServer) onConnRemove(conn Connection) {
-	ctx := conn.Context()
-	handshakeInfo := ctx.HandshakeInfo()
+	// 断连事件 span：覆盖下线状态写入、token 清理与 webhook 派发。
+	// ws.close.reason 区分主动断开 / 心跳超时 / 异常错误，便于按原因筛选。
+	ctx, span := startConnEventSpan(conn, "ws.disconnect")
+	defer span.End()
+
+	closeErr := conn.CloseError()
+	reason, abnormal := closeReason(closeErr)
+	span.SetAttributes(attribute.String("ws.close.reason", reason))
+	if abnormal && closeErr != nil {
+		span.RecordError(closeErr)
+		span.SetStatus(codes.Error, reason)
+	}
+
+	connCtx := conn.Context()
+	handshakeInfo := connCtx.HandshakeInfo()
 
 	if s.authService != nil {
-		s.authService.KickTokens(ctx, &pbauth.KickTokensReq{
+		if _, err := s.authService.KickTokens(ctx, &pbauth.KickTokensReq{
 			Tokens: []string{handshakeInfo.GetToken()},
-		})
+		}); err != nil {
+			span.RecordError(err)
+			span.SetStatus(codes.Error, err.Error())
+		}
 	}
 
 	if s.userService != nil {
-		s.userService.SetUserOnlineStatus(ctx, &pbuser.SetUserOnlineStatusReq{
+		if _, err := s.userService.SetUserOnlineStatus(ctx, &pbuser.SetUserOnlineStatusReq{
 			Status: []*pbuser.UserOnlineStatus{
 				{
 					UserID:   handshakeInfo.GetUserID(),
@@ -338,7 +381,10 @@ func (s *wsServer) onConnRemove(conn Connection) {
 					Offline:  []int32{handshakeInfo.GetPlatformID()},
 				},
 			},
-		})
+		}); err != nil {
+			span.RecordError(err)
+			span.SetStatus(codes.Error, err.Error())
+		}
 	}
 
 	if s.webhookManager != nil {
@@ -348,7 +394,7 @@ func (s *wsServer) onConnRemove(conn Connection) {
 			DeviceID:     handshakeInfo.GetDeviceID(),
 			OnlineStatus: 0, // 0表示离线
 			Extra: map[string]string{
-				"remoteAddr":   ctx.RemoteAddr(),
+				"remoteAddr":   connCtx.RemoteAddr(),
 				"isBackground": fmt.Sprintf("%v", handshakeInfo.GetIsBackground()),
 				"sdkType":      handshakeInfo.GetSDKType(),
 				"sdkVersion":   handshakeInfo.GetSDKVersion(),
@@ -356,8 +402,10 @@ func (s *wsServer) onConnRemove(conn Connection) {
 		}
 
 		event := webhooks.NewUserOfflineEvent(userData)
-		event.OperationID = ctx.HandshakeInfo().GetOperationID()
+		event.OperationID = handshakeInfo.GetOperationID()
 		if err := s.webhookManager.Dispatch(event); err != nil {
+			span.RecordError(err)
+			span.SetStatus(codes.Error, err.Error())
 			logc.Errorf(ctx, "Failed to dispatch user offline webhook event: %v", err)
 		}
 	}

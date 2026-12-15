@@ -9,6 +9,13 @@ Prometheus:
   Host: 0.0.0.0
   Port: 11030
   Path: /metrics
+# 链路追踪：本地调试为了能看见每条连接/每跳 RPC，采样率给 1.0；
+# 生产由部署模板注入（默认 0.05），未起 Jaeger 时只打 [otel] error，不影响启动。
+Telemetry:
+  Name: im-msggateway
+  Endpoint: 127.0.0.1:4317
+  Batcher: otlpgrpc
+  Sampler: 1.0
 Log:
   Stat: false # go-zero 版本 >= 1.5.0 才支持
   Mode: file # [console,file,volume]
@@ -24,6 +31,8 @@ WsServer:
   WriteWait: 10 # 写入超时时间
   PongWait: 60 # 读取超时时间
   PingPeriod: 5 # 心跳周期
+  # 消息级 span 采样比例：0=关闭（默认），本地调试可调 1.0 看单条消息链路
+  MsgTraceSample: 0
   EnableAuth: true # 是否开启认证，默认开启
 
   # 多端登录策略配置
