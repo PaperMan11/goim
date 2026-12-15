@@ -2,6 +2,7 @@ package immsgtransfer
 
 import (
 	"context"
+	"encoding/json"
 
 	"github.com/PaperMan11/goim/pkg/mcontext"
 	"github.com/PaperMan11/goim/pkg/msgprocessor"
@@ -141,6 +142,20 @@ func (mt *MsgTransfer) classifyMsgType(_ context.Context, msgs []*sdkws.MsgData)
 	return
 }
 
+// decodeNotification 解析通知体（NotificationElem 及其 detail）。
+//
+// 生产端 msgdispatcher.buildNotificationContent 用 JSON 序列化 NotificationElem
+// （detail 再套一层 tips 的 JSON），客户端与其它消费方也按 JSON 解析；
+// 历史实现在消费端按 proto 二进制解析，遇到 JSON 必然报
+// "cannot parse invalid wire-format data"。这里以 JSON 为主格式、proto 为兜底：
+// topic 里已堆积的存量消息无论按哪种编码写入都能解析，不依赖生产端灰度。
+func decodeNotification(content string, msg proto.Message) error {
+	if err := json.Unmarshal([]byte(content), msg); err == nil {
+		return nil
+	}
+	return proto.Unmarshal([]byte(content), msg)
+}
+
 func (mt *MsgTransfer) handleReadReceipt(ctx context.Context, msgs []*sdkws.MsgData) {
 	convUserHasReadSeq := make(map[string]map[string]int64)
 	for _, msg := range msgs {
@@ -149,13 +164,13 @@ func (mt *MsgTransfer) handleReadReceipt(ctx context.Context, msgs []*sdkws.MsgD
 		}
 
 		var elem sdkws.NotificationElem
-		if err := proto.Unmarshal([]byte(msg.Content), &elem); err != nil {
+		if err := decodeNotification(msg.Content, &elem); err != nil {
 			logc.Errorf(ctx, "failed to unmarshal read receipt elem, err: %v", err)
 			continue
 		}
 
 		var tips sdkws.MarkAsReadTips
-		if err := proto.Unmarshal([]byte(elem.Detail), &tips); err != nil {
+		if err := decodeNotification(elem.Detail, &tips); err != nil {
 			logc.Errorf(ctx, "failed to unmarshal read receipt tips, err: %v", err)
 			continue
 		}
